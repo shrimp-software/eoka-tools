@@ -401,3 +401,69 @@ async fn extract_groups_cached_entities_by_type_in_page_order() {
     assert_eq!(names("Lamp"), expected("Solar lamp"));
     assert_eq!(names("Shop"), expected("Corner shop"));
 }
+
+const SHOP: &str = r"
+const towns = ['Oslo', 'Lima', 'Rome'];
+const records = Array.from({ length: 90 }, (_, i) => ({ id: i + 1, title: `Lamp ${i + 1}`, price: `$${i + 11}.00`, town: towns[i % 3] }));
+const draw = (shown) => { document.querySelector('.grid').innerHTML = shown.map((item) => `<div class=card><h3>${item.title}</h3><span class=price>${item.price}</span> <span class=town>${item.town}</span></div>`).join(''); };
+document.body.innerHTML = '<main><h1>Lamps</h1><div class=grid></div></main>';
+const data = document.createElement('script');
+data.id = '__NEXT_DATA__';
+data.type = 'application/json';
+data.textContent = JSON.stringify({ props: { pageProps: { items: records } } });
+document.body.append(data);
+window.shop = {
+    first: () => draw(records.slice(0, 20)),
+    filter: () => draw(records.filter((item) => item.town === 'Oslo')),
+    search: () => draw(records.filter((item) => item.title === 'Lamp 4' || item.title === 'Lamp 8')),
+    sort: () => draw([...records].reverse()),
+    more: () => draw([...records, { title: 'Lamp 91', price: '$101.00', town: 'Oslo' }]),
+    sale: () => draw(records.map((item) => ({ ...item, price: '$1.23' }))),
+};";
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn embedded_records_give_way_once_the_page_shows_something_else() {
+    let browser = Browser::launch().await.unwrap();
+    let page = browser.new_blank_page().await.unwrap();
+    page.eval(SHOP).discard().await.unwrap();
+    let price = serde_json::json!({"type": "array", "items": {"type": "object", "properties": {"title": {"type": "string"}, "price": {"type": "number"}}}});
+    for (step, kind, count, first, cost) in [
+        ("first", "state", 90, "Lamp 1", 11.0),
+        ("filter", "list", 30, "Lamp 1", 11.0),
+        ("search", "state", 2, "Lamp 4", 14.0),
+        ("sort", "list", 90, "Lamp 90", 100.0),
+        ("more", "list", 91, "Lamp 1", 11.0),
+    ] {
+        page.eval(&format!("shop.{step}()"))
+            .discard()
+            .await
+            .unwrap();
+        let extracted = eoka_server::extract::extract(
+            &page,
+            serde_json::from_value(serde_json::json!({ "schema": price })).unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(extracted.groups.len(), 1, "{step}: {:?}", extracted.groups);
+        let list = &extracted.groups[0];
+        assert_eq!((list.kind.as_str(), list.count), (kind, count), "{step}");
+        assert_eq!(list.rows[0][0], first, "{step}");
+        assert_eq!(
+            extracted.data.unwrap()[0],
+            serde_json::json!({"title": first, "price": cost}),
+            "{step}"
+        );
+    }
+    page.eval("shop.sale()").discard().await.unwrap();
+    let sale = eoka_server::extract::extract(
+        &page,
+        serde_json::from_value(serde_json::json!({ "schema": price })).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(sale.groups[0].kind, "list");
+    let data = sale.data.unwrap();
+    assert_eq!(data[0]["title"], "Lamp 1");
+    assert!(data[0].get("price").is_none_or(|price| *price != 11.0));
+}

@@ -158,6 +158,14 @@ fn state(value: serde_json::Value) -> super::state::PageState {
     serde_json::from_value(value).unwrap()
 }
 
+fn listed(group: ExtractedGroup) -> super::state::Listed {
+    super::state::Listed {
+        group,
+        partial: false,
+        constants: Vec::new(),
+    }
+}
+
 fn deals() -> serde_json::Value {
     json!({
         "name": "props.pageProps.deals",
@@ -184,7 +192,11 @@ fn page_state_replaces_the_list_it_matches_and_keeps_its_links() {
         ],
     );
     let other = group(&["text"], &[&["Help"], &["About"], &["Careers"]]);
-    let merged = super::state::merge(vec![dom, other], state(json!({"groups": [deals()]})), false);
+    let merged = super::state::merge(
+        vec![listed(dom), listed(other)],
+        state(json!({"groups": [deals()]})),
+        false,
+    );
     let shown: Vec<_> = merged.groups.iter().map(|pair| &pair.shown).collect();
     assert_eq!(shown.len(), 2);
     assert_eq!(shown[0].kind, "state");
@@ -292,4 +304,189 @@ fn pieces_join_back_into_the_whole_text() {
     assert_eq!(joined, whole);
     assert_eq!(Piece::of(&whole, 0, 8_000).into_text(), whole);
     assert_eq!(Piece::of("", 0, 1).into_text(), "");
+}
+
+const TOWNS: [&str; 3] = ["Oslo", "Lima", "Rome"];
+
+fn lamp(n: usize) -> [String; 4] {
+    [
+        format!("Lamp {n}"),
+        format!("{}.5", n * 3),
+        TOWNS[n % 3].to_owned(),
+        (n * 100).to_string(),
+    ]
+}
+
+fn lamps(count: usize) -> serde_json::Value {
+    json!({
+        "name": "props.lamps",
+        "count": count,
+        "columns": ["title", "price", "town", "stock"],
+        "shown": [true, false, true, false],
+        "rows": (1..=count).map(lamp).collect::<Vec<_>>()
+    })
+}
+
+fn drawn(numbers: impl IntoIterator<Item = usize>) -> ExtractedGroup {
+    let rows: Vec<Vec<String>> = numbers
+        .into_iter()
+        .map(|n| {
+            vec![
+                format!("Lamp {n}"),
+                format!("${}.50", n * 3),
+                TOWNS[n % 3].to_owned(),
+            ]
+        })
+        .collect();
+    ExtractedGroup {
+        count: rows.len(),
+        rows,
+        ..group(&["title", "price", "city"], &[])
+    }
+}
+
+fn seen_as(list: super::state::Listed, embedded: usize) -> (String, usize, bool) {
+    let merged = super::state::merge(
+        vec![list],
+        state(json!({"groups": [lamps(embedded)]})),
+        false,
+    );
+    assert_eq!(merged.groups.len(), 1);
+    let shown = &merged.groups[0].shown;
+    (shown.kind.clone(), shown.count, merged.more)
+}
+
+fn embedded(count: usize) -> (String, usize, bool) {
+    ("state".into(), count, false)
+}
+
+fn on_page(count: usize) -> (String, usize, bool) {
+    ("list".into(), count, false)
+}
+
+#[test]
+fn embedded_records_stand_in_for_a_list_that_shows_the_first_of_them() {
+    assert_eq!(seen_as(listed(drawn(1..=20)), 1_000), embedded(1_000));
+    assert_eq!(seen_as(listed(drawn(1..=20)), 20), embedded(20));
+    let mut cut = drawn(1..=20);
+    cut.rows[4][0] = "Lam…".into();
+    assert_eq!(seen_as(listed(cut), 1_000), embedded(1_000));
+    let mut scrolled = listed(drawn(41..=60));
+    scrolled.partial = true;
+    assert_eq!(seen_as(scrolled, 1_000), embedded(1_000));
+}
+
+#[test]
+fn a_list_the_visitor_changed_is_read_from_the_page() {
+    let filtered = drawn((1..=200).filter(|n| n % 3 == 0));
+    assert_eq!(seen_as(listed(filtered), 200), on_page(66));
+    let sorted = drawn((1..=200).rev());
+    assert_eq!(seen_as(listed(sorted), 200), on_page(200));
+    let loaded = drawn(1..=60);
+    assert_eq!(seen_as(listed(loaded), 20), on_page(60));
+    let removed = drawn((1..=20).filter(|n| *n != 2));
+    assert_eq!(seen_as(listed(removed), 20), on_page(19));
+}
+
+#[test]
+fn a_sorted_list_cut_to_other_rows_is_still_known_by_its_place() {
+    let mut top = lamps(200);
+    top["rows"].as_array_mut().unwrap().truncate(50);
+    top["list"] = json!(0);
+    let mut sorted = drawn((151..=200).rev());
+    sorted.count = 200;
+    let merged = super::state::merge(
+        vec![listed(sorted)],
+        state(json!({ "groups": [top] })),
+        false,
+    );
+    assert_eq!(merged.groups.len(), 1);
+    assert_eq!(merged.groups[0].shown.rows[0][0], "Lamp 200");
+}
+
+#[test]
+fn values_that_changed_on_the_page_win_over_embedded_ones() {
+    let mut one = drawn(1..=20);
+    one.rows[6][1] = "$1.23".into();
+    assert_eq!(seen_as(listed(one), 20), on_page(20));
+    let mut town = drawn(1..=20);
+    town.rows[0][2] = "Paris".into();
+    assert_eq!(seen_as(listed(town), 20), on_page(20));
+    let mut same_price = drawn(1..=20);
+    same_price.columns.remove(1);
+    for row in &mut same_price.rows {
+        row.remove(1);
+    }
+    let mut same_price = listed(same_price);
+    same_price.constants.push("$1.23".into());
+    assert_eq!(seen_as(same_price, 20), on_page(20));
+    let mut first_page = drawn(1..=20);
+    first_page.rows[6][1] = "$1.23".into();
+    assert_eq!(
+        seen_as(listed(first_page), 1_000),
+        ("list".into(), 20, true)
+    );
+}
+
+#[test]
+fn numbers_the_page_words_differently_still_agree() {
+    let records = json!({"groups": [{
+        "name": "items",
+        "count": 3,
+        "columns": ["title", "cents", "votes", "rating", "off", "at", "phone"],
+        "shown": [true, false, false, false, false, false, false],
+        "rows": [
+            ["Solar lamp", "1250", "1234", "4.53", "0.2", "2026-12-28T10:00:00Z", "5551234567"],
+            ["Rain jacket", "129950", "15310", "3.98", "0.15", "2026-11-02T08:30:00Z", "5557654321"],
+            ["Trail mix", "425", "87", "5", "0.5", "2025-01-09T23:10:00Z", "5550001111"]
+        ],
+        "known": [["7 left"], ["7 left"], ["7 left"]]
+    }]});
+    let page = |votes: &str| {
+        let mut shop = listed(group(
+            &[
+                "rank", "title", "price", "votes", "rating", "off", "date", "phone",
+            ],
+            &[
+                &[
+                    "1.",
+                    "Solar lamp",
+                    "$12.50",
+                    votes,
+                    "4.5",
+                    "-20%",
+                    "28/12/2026",
+                    "(555) 123-4567",
+                ],
+                &[
+                    "2.",
+                    "Rain jacket",
+                    "1.299,50 €",
+                    "15.3k votes",
+                    "4.0",
+                    "-15%",
+                    "2 months ago",
+                    "(555) 765-4321",
+                ],
+                &[
+                    "3.",
+                    "Trail mix",
+                    "$4.25",
+                    "87 votes",
+                    "5",
+                    "-50%",
+                    "Jan 9",
+                    "(555) 000-1111",
+                ],
+            ],
+        ));
+        shop.constants.push("Only 7 left".into());
+        super::state::merge(vec![shop], state(records.clone()), false)
+            .groups
+            .remove(0)
+            .shown
+            .kind
+    };
+    assert_eq!(page("1,234 votes"), "state");
+    assert_eq!(page("1,240 votes"), "list");
 }

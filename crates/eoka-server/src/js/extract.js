@@ -357,7 +357,8 @@ function (options, ...nodes) {
         const rows = items.map((values) => keys.map(([key]) => values.get(key)?.value || ''));
         const length = rows.reduce((sum, row) => sum + row.join('').length, 0) / rows.length;
         const linkOnly = keys.length <= 2 && keys.some(([, entry]) => entry.name.endsWith(' url'));
-        groups.push({ element: container, kind: 'list', lines: () => members.map(([first]) => first), columns, rows, score: rows.length * Math.min(columns.length, 6) * Math.sqrt(Math.min(length, 400)) / (linkOnly ? 3 : 1) });
+        const constants = [...constant].filter((key) => !key.includes('@')).map((key) => items.find((values) => values.has(key)).get(key).value);
+        groups.push({ element: container, kind: 'list', constants, lines: () => members.map(([first]) => first), columns, rows, score: rows.length * Math.min(columns.length, 6) * Math.sqrt(Math.min(length, 400)) / (linkOnly ? 3 : 1) });
     }
     function alike(child, model) {
         if (child.tagName !== model.tagName) return false;
@@ -517,8 +518,9 @@ function (options, ...nodes) {
         groups: chosen.map((group) => {
             const rows = group.rows.slice(0, options.max_rows);
             const count = group.rows.length + (group.unread || 0);
-            if (count > rows.length || group.partial || leavesRoom(group.lines())) truncated = true;
-            return { kind: group.kind, name: label(group.element), selector: selectorOf(group.element), count, columns: group.columns, rows };
+            const partial = group.partial || count <= rows.length && leavesRoom(group.lines());
+            if (count > rows.length || partial) truncated = true;
+            return { kind: group.kind, partial, constants: group.constants || [], name: label(group.element), selector: selectorOf(group.element), count, columns: group.columns, rows };
         }),
         fields,
         structured: fitted(structured),

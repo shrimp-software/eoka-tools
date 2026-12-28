@@ -103,14 +103,18 @@ semantic step.
   `role=grid`, `table` or `treegrid` elements (MUI, AG Grid) read as tables,
   pinned columns included. A grid or list that draws only the rows in view gives
   those rows with `truncated: true`: scroll it for the rest. `count` is the
-  grid's stated size (`aria-rowcount`), or the rows drawn if it states none. It
-  reads the data a page
-  embeds first (Next.js `__NEXT_DATA__` and app-router payloads, Nuxt
-  `__NUXT_DATA__`, Apollo and Redux state, other inline JSON): records the page
-  shows become `state` groups with clean column names and every row, rendered
-  or not, in place of the list they match. Fields the page does not show stay
-  out of the output but still fill `--schema`. Each group carries a
-  `selector` to narrow the next call. `--schema` fills a JSON Schema by matching
+  grid's stated size (`aria-rowcount`), or the rows drawn if it states none.
+  `extract` also reads the data a page embeds (Next.js `__NEXT_DATA__` and
+  app-router payloads, Nuxt `__NUXT_DATA__`, Apollo and Redux state, other inline JSON).
+  When a list shows those records from the first one on, in the same order and
+  with the same values, they come first as a `state` group with clean column
+  names and every row, rendered or not, in place of the list; fields the page
+  does not show stay out of the output but still fill `--schema`. After a
+  filter, a sort, "Load more" or a price change the list on the page is used
+  instead, for `--schema` too. If its first rows are the embedded ones with
+  other values and more are embedded, `truncated` is true. A filter that leaves
+  exactly the first records looks like a first page, so all of them come back.
+  Each group carries a `selector` to narrow the next call. `--schema` fills a JSON Schema by matching
   property names to columns (and synonyms such as price/cost, author/user) and
   to fields and JSON-LD, converting numbers and booleans; properties it cannot
   map are listed in `missing`.
