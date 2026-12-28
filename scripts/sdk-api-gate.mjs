@@ -7,6 +7,7 @@ import { releaseVersion } from '../clients/node/scripts/release-versions.mjs';
 const snapshots = ['clients/go/api.txt', 'clients/node/api.api.md', 'clients/python/api.txt'];
 const repoRoot = resolve(import.meta.dirname, '..');
 const git = (...args) => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const withoutPosition = line => line.replace(/^(\/\/ dist\/generated\/[\w.-]+):\d+:\d+ - /, '$1 - ');
 const minorOf = version => version.split('.').slice(0, 2).join('.');
 
 function latestReleaseTag() {
@@ -36,7 +37,7 @@ function released(tag, path) {
 }
 
 function removedLines(before, after) {
-  const normalize = text => text.split('\n').map(line => line.trim()).filter(Boolean);
+  const normalize = text => text.split('\n').map(line => withoutPosition(line.trim())).filter(Boolean);
   const remaining = new Map();
   for (const line of normalize(after)) remaining.set(line, (remaining.get(line) ?? 0) + 1);
   const removed = [];
