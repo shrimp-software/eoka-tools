@@ -9,7 +9,16 @@
 # of the agent skill are rewritten to match the binary this script installs.
 set -eu
 repo="shrimp-software/eoka-tools"
-fetch() { curl --fail --location --silent --show-error "$@"; }
+fetch() { curl --fail --location --silent --show-error --connect-timeout 60 --speed-limit 1 --speed-time 60 "$@"; }
+download() {
+    for pause in 1 2 4 0; do
+        status=0
+        fetch --continue-at - "$1" --output "$2" || status=$?
+        case "$status" in 0|22) return "$status" ;; 33) rm -f "$2" ;; esac
+        sleep "$pause"
+    done
+    return "$status"
+}
 
 version="${EOKA_VERSION:-}"
 if [ -z "$version" ]; then
@@ -44,8 +53,8 @@ install_dir="${EOKA_INSTALL_DIR:-$HOME/.local/bin}"
 base="https://github.com/$repo/releases/download/v${version}"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
-fetch "$base/$asset" --output "$scratch/$asset"
-fetch "$base/SHA256SUMS" --output "$scratch/SHA256SUMS"
+download "$base/$asset" "$scratch/$asset"
+download "$base/SHA256SUMS" "$scratch/SHA256SUMS"
 expected="$(awk -v name="$asset" '$2 == name { print $1 }' "$scratch/SHA256SUMS")"
 test "${#expected}" = 64 || { echo "SHA256SUMS has no entry for $asset" >&2; exit 1; }
 test "$(sha256 "$scratch/$asset")" = "$expected" || { echo "Checksum mismatch for $asset" >&2; exit 1; }

@@ -21,7 +21,7 @@ export interface InstallBrowserOptions {
   download?: 'auto' | 'never';
   /** Aborts the install. */
   signal?: AbortSignal;
-  /** Bounds the whole install in milliseconds. */
+  /** Bounds the whole install in milliseconds. Without it, an install ends only after five minutes without progress. */
   timeoutMs?: number;
   /** Called as the archive downloads. */
   onProgress?: (progress: InstallProgress) => void;
