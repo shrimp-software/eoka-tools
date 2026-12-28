@@ -1,5 +1,6 @@
 pub(crate) mod durable;
 mod files;
+mod loads;
 mod worker;
 
 use crate::engine::state::BrowserState;

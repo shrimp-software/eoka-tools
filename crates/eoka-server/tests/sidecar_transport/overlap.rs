@@ -230,6 +230,31 @@ fn losing_chrome_ends_every_overlapping_call_at_once() {
     assert!(started.elapsed() < Duration::from_secs(5));
 }
 
+#[test]
+#[cfg(target_os = "linux")]
+#[ignore = "requires Chrome"]
+fn losing_chrome_ends_a_network_wait() {
+    let (mut tabs, _, page) = overlapping();
+    tabs.ok("network.record.start", json!({"pageId":page}));
+    let wait = tabs.send(
+        "network.wait",
+        json!({"pageId":page,"pattern":"*never*","timeout":600_000}),
+    );
+    let beside = tabs.send("exec", json!({"pageId":page,"raw":true,"code":"void 0"}));
+    waited(&mut tabs, beside);
+    let chrome = browser_pid(&tabs.root.path().join("profile")).unwrap();
+    let killed = std::process::Command::new("kill")
+        .args(["-9", &chrome.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let reply = answer(&mut tabs, wait);
+    assert_eq!(
+        reply["error"]["data"]["detail"]["code"], "browser_lost",
+        "{reply}"
+    );
+}
+
 fn waited(tabs: &mut Blocked, id: u64) -> Value {
     let reply = answer(tabs, id);
     assert!(reply.get("result").is_some(), "{reply}");
