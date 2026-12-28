@@ -68,6 +68,8 @@ def fetch(url: str, want: str | None = None) -> bytes:
         try:
             body.receive(url)
         except (OSError, http.client.HTTPException) as error:
+            if isinstance(error, urllib.error.HTTPError):
+                error.close()
             if len(body.data) > furthest:
                 furthest, stuck = len(body.data), 0
             elif time.monotonic() - started >= IDLE_SECONDS:
