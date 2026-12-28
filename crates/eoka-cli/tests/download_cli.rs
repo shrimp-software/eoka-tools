@@ -556,6 +556,82 @@ async fn background_wait_cancel_and_destination_race() {
     );
 }
 
+#[tokio::test]
+#[ignore = "requires Chrome; several attachment URLs of one session"]
+async fn attachment_urls_download_together_beside_clients_that_wait() {
+    let fixture = Fixture::new().await;
+    let cli = session();
+    cli.open(&fixture).await;
+    let url = format!("{}/slow", fixture.url);
+    let outputs = ["one.bin", "two.bin", "./", "./"];
+    let waits = outputs.map(|output| ["download", "--url", &url, "--out", output, "--wait"]);
+    let results = tokio::join!(
+        cli.ok(&waits[0]),
+        cli.ok(&waits[1]),
+        cli.ok(&waits[2]),
+        cli.ok(&waits[3]),
+    );
+    let mut names = Vec::new();
+    for record in [results.0, results.1, results.2, results.3] {
+        assert_eq!(record["state"], "completed", "{record}");
+        let path = std::path::PathBuf::from(record["published_path"].as_str().unwrap());
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 80 * 65536);
+        names.push(path.file_name().unwrap().to_str().unwrap().to_owned());
+    }
+    names.sort();
+    assert_eq!(
+        names,
+        ["fixture (2).bin", "fixture.bin", "one.bin", "two.bin"]
+    );
+    cli.ok(&["close"]).await;
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; a file the page starts by itself"]
+async fn a_download_nobody_asked_for_is_canceled_and_leaves_the_others_alone() {
+    let fixture = Fixture::new().await;
+    let cli = session();
+    cli.open(&fixture).await;
+    let url = format!("{}/slow", fixture.url);
+    let mut ids = Vec::new();
+    for output in ["one.bin", "two.bin"] {
+        let job = cli.ok(&["download", "--url", &url, "--out", output]).await;
+        ids.push(job["id"].as_str().unwrap().to_owned());
+    }
+    cli.ok(&["eval", "document.querySelector('#blob').click()"])
+        .await;
+    for id in &ids {
+        let record = cli.ok(&["download", "wait", id]).await;
+        assert_eq!(record["state"], "completed", "{record}");
+        assert!(record["staging_path"].is_null(), "{record}");
+    }
+    let job = cli
+        .ok(&["download", "--url", &url, "--out", "canceled.bin"])
+        .await;
+    let id = job["id"].as_str().unwrap();
+    while cli.ok(&["download", "status", id]).await["state"] == "pending" {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    cli.ok(&["download", "cancel", id]).await;
+    let canceled = cli.call(&["download", "wait", id]).await;
+    assert_eq!(canceled["data"]["state"], "canceled", "{canceled}");
+    let sent = settled(&fixture.sent).await;
+    assert!(sent < 3 * 80 * 65536, "Chrome finished a canceled file");
+    cli.ok(&["close"]).await;
+}
+
+async fn settled(counter: &AtomicU64) -> u64 {
+    let mut seen = counter.load(Ordering::Relaxed);
+    loop {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let now = counter.load(Ordering::Relaxed);
+        if now == seen {
+            return now;
+        }
+        seen = now;
+    }
+}
+
 const ATTACHMENT: &str = "Content-Disposition: attachment; filename=late.bin\r\n";
 const OPEN_FILE_LATER: &str = "<script>setTimeout(()=>{location='/late.bin'},2000)</script>";
 

@@ -15,8 +15,12 @@ eoka --session work download --url https://example.com/attachment --out ./file.z
 
 `--out DIR/` (an existing directory) saves under the browser's suggested name,
 numbered if taken. Starts return a job ID; `--wait` adds a separate wait. Wait timeout or client
-exit leaves the transfer running, and active jobs prevent idle shutdown. One file
-may run per session. Closing the session cancels unfinished work. Jobs remain in
+exit leaves the transfer running, and active jobs prevent idle shutdown. Up to 16
+`--url` downloads run at the same time per session when they save into the same
+directory; each is matched to its own temporary tab, and one that fails or is
+canceled leaves the others alone. A `--click` download runs alone. A start that
+does not fit fails with `download_busy` before anything is requested. Closing the
+session cancels unfinished work. Jobs remain in
 durable SQLite storage; daemon restart preserves job history. Recovery can reconcile
 provably completed files. There is no
 resume, queue or fallback HTTP downloader. Borrowed/remote `--cdp` browsers are

@@ -1,4 +1,4 @@
-use super::failure;
+use super::{failure, seats::Seat};
 use eoka_protocol::ErrorDetail;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -10,53 +10,12 @@ pub struct Destination {
 }
 
 impl Destination {
-    pub fn prepare(output: &str, id: &str, expected: Option<u64>) -> Result<Self, ErrorDetail> {
-        let path = Path::new(output);
-        if output.ends_with(std::path::is_separator) || path.is_dir() {
-            let directory = existing_directory(path)?;
-            if !directory.is_dir() {
-                return Err(failure(
-                    "invalid_input",
-                    "Output directory is not a directory",
-                ));
-            }
-            ensure_space(&directory, expected.unwrap_or(0))?;
-            let staging = create_staging(&directory, id)?;
-            return Ok(Self {
-                output: directory,
-                staging,
-                named: Some(std::sync::OnceLock::new()),
-            });
-        }
-        let parent = path
-            .parent()
-            .ok_or_else(|| failure("invalid_input", "Output needs a parent directory"))?;
-        let name = path
-            .file_name()
-            .ok_or_else(|| failure("invalid_input", "Output needs a filename"))?;
-        let parent = existing_directory(if parent.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            parent
-        })?;
-        let output = parent.join(name);
-        match std::fs::symlink_metadata(&output) {
-            Ok(_) => {
-                return Err(failure(
-                    "download_destination_exists",
-                    "Output already exists",
-                ))
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(io_failure(error)),
-        }
-        ensure_space(&parent, expected.unwrap_or(0))?;
-        let staging = create_staging(&parent, id)?;
-        Ok(Self {
-            output,
+    pub fn at(place: Place, staging: PathBuf) -> Self {
+        Self {
+            output: place.output,
             staging,
-            named: None,
-        })
+            named: place.named_by_browser.then(std::sync::OnceLock::new),
+        }
     }
 
     pub fn output(&self) -> &Path {
@@ -66,11 +25,11 @@ impl Destination {
             .unwrap_or(&self.output)
     }
 
-    pub fn name_in_directory(&self, suggested: &str) -> Option<PathBuf> {
+    pub fn name_in_directory(&self, suggested: &str, seat: &mut Seat) -> Option<PathBuf> {
         let named = self.named.as_ref()?;
         Some(
             named
-                .get_or_init(|| free_name(&self.output, suggested))
+                .get_or_init(|| seat.name_file(&self.output, suggested))
                 .clone(),
         )
     }
@@ -157,16 +116,89 @@ impl Destination {
         Ok(())
     }
 
-    pub fn retained_path(&self) -> Option<String> {
-        match std::fs::remove_dir(&self.staging) {
-            Ok(()) => None,
-            Err(_) if self.staging.exists() => Some(self.staging.to_string_lossy().into_owned()),
-            Err(_) => None,
-        }
+    pub fn retained_path(&self, guid: Option<&str>) -> Option<String> {
+        let guid = guid?;
+        std::fs::read_dir(&self.staging)
+            .ok()?
+            .flatten()
+            .any(|file| file.file_name().to_string_lossy().starts_with(guid))
+            .then(|| self.staging.to_string_lossy().into_owned())
     }
 }
 
-fn create_staging(parent: &Path, id: &str) -> Result<PathBuf, ErrorDetail> {
+pub(super) fn placement(output: &Path) -> (PathBuf, Option<PathBuf>) {
+    let canonical = |path: &Path| dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if names_a_directory(output) {
+        return (canonical(output), None);
+    }
+    let directory = canonical(match output.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    });
+    let file = output.file_name().map(|name| directory.join(name));
+    (directory, file)
+}
+
+fn names_a_directory(output: &Path) -> bool {
+    output.to_string_lossy().ends_with(std::path::is_separator) || output.is_dir()
+}
+
+pub(super) struct Place {
+    pub output: PathBuf,
+    pub directory: PathBuf,
+    named_by_browser: bool,
+}
+
+impl Place {
+    pub fn check(output: &str, expected: Option<u64>) -> Result<Self, ErrorDetail> {
+        let path = Path::new(output);
+        if names_a_directory(path) {
+            let directory = existing_directory(path)?;
+            if !directory.is_dir() {
+                return Err(failure(
+                    "invalid_input",
+                    "Output directory is not a directory",
+                ));
+            }
+            ensure_space(&directory, expected.unwrap_or(0))?;
+            return Ok(Self {
+                output: directory.clone(),
+                directory,
+                named_by_browser: true,
+            });
+        }
+        let parent = path
+            .parent()
+            .ok_or_else(|| failure("invalid_input", "Output needs a parent directory"))?;
+        let name = path
+            .file_name()
+            .ok_or_else(|| failure("invalid_input", "Output needs a filename"))?;
+        let directory = existing_directory(if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        })?;
+        let output = directory.join(name);
+        match std::fs::symlink_metadata(&output) {
+            Ok(_) => {
+                return Err(failure(
+                    "download_destination_exists",
+                    "Output already exists",
+                ))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(io_failure(error)),
+        }
+        ensure_space(&directory, expected.unwrap_or(0))?;
+        Ok(Self {
+            output,
+            directory,
+            named_by_browser: false,
+        })
+    }
+}
+
+pub(super) fn create_staging(parent: &Path, id: &str) -> Result<PathBuf, ErrorDetail> {
     let staging = parent.join(format!(".eoka-download-{id}"));
     #[cfg_attr(
         not(unix),
@@ -182,7 +214,11 @@ fn create_staging(parent: &Path, id: &str) -> Result<PathBuf, ErrorDetail> {
     Ok(staging)
 }
 
-fn free_name(directory: &Path, suggested: &str) -> PathBuf {
+pub(super) fn free_name(
+    directory: &Path,
+    suggested: &str,
+    claimed: impl Fn(&Path) -> bool,
+) -> PathBuf {
     let cleaned: String = suggested
         .chars()
         .map(|c| {
@@ -213,14 +249,8 @@ fn free_name(directory: &Path, suggested: &str) -> PathBuf {
             1 => directory.join(format!("{stem}{extension}")),
             n => directory.join(format!("{stem} ({n}){extension}")),
         })
-        .find(|candidate| candidate.symlink_metadata().is_err())
+        .find(|candidate| candidate.symlink_metadata().is_err() && !claimed(candidate))
         .unwrap_or_else(|| directory.join(format!("{stem}{extension}")))
-}
-
-impl Drop for Destination {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir(&self.staging);
-    }
 }
 
 pub(super) fn verify(
@@ -445,6 +475,22 @@ pub fn ensure_space(path: &Path, needed: u64) -> Result<(), ErrorDetail> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    impl Destination {
+        fn prepare(output: &str, id: &str, expected: Option<u64>) -> Result<Self, ErrorDetail> {
+            let place = Place::check(output, expected)?;
+            let staging = create_staging(&place.directory, id)?;
+            Ok(Self::at(place, staging))
+        }
+    }
+
+    #[cfg(unix)]
+    fn seat(directory: &Path) -> Seat {
+        crate::downloads::seats::Seats::default()
+            .take(directory.to_str().unwrap(), false)
+            .unwrap()
+    }
+
     #[test]
     fn capacity_errors_without_os_errno_keep_the_no_space_code() {
         use std::io::{Error, ErrorKind};
@@ -465,7 +511,9 @@ mod tests {
         std::fs::write(root.path().join("report.csv"), b"old").unwrap();
         let destination =
             Destination::prepare(&format!("{}/", root.path().display()), "test", None).unwrap();
-        let named = destination.name_in_directory("../report.csv").unwrap();
+        let named = destination
+            .name_in_directory("../report.csv", &mut seat(root.path()))
+            .unwrap();
         assert_eq!(
             named,
             dunce::canonicalize(root.path())
@@ -473,9 +521,17 @@ mod tests {
                 .join("_report.csv")
         );
         let destination = Destination::prepare(root.path().to_str().unwrap(), "two", None).unwrap();
-        let named = destination.name_in_directory("report.csv").unwrap();
+        let mut held = seat(root.path());
+        let named = destination
+            .name_in_directory("report.csv", &mut held)
+            .unwrap();
         assert!(named.ends_with("report (2).csv"), "{}", named.display());
-        assert_eq!(destination.name_in_directory("other.csv").unwrap(), named);
+        assert_eq!(
+            destination
+                .name_in_directory("other.csv", &mut held)
+                .unwrap(),
+            named
+        );
         let gate = Mutex::new(Publication::Open);
         std::fs::write(destination.staging.join("guid"), b"content").unwrap();
         destination
@@ -526,7 +582,7 @@ mod tests {
             "download_destination_exists"
         );
         assert_eq!(std::fs::read(path).unwrap(), b"existing");
-        assert!(destination.retained_path().is_some());
+        assert!(destination.retained_path(Some("guid")).is_some());
     }
 
     #[cfg(unix)]
