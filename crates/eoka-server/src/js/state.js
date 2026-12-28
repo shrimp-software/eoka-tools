@@ -40,17 +40,22 @@ function (options) {
         }
         return Array.isArray(table) ? at(0) : undefined;
     }
-    function literalEnd(text, start) {
+    function literalEnd(text, start, unclosed) {
+        if (unclosed.has(start)) return -1;
         const open = text[start];
         const close = open === '{' ? '}' : ']';
-        let depth = 0;
+        const opened = [];
         for (let i = start; i < text.length; i++) {
             const character = text[i];
             if (character === '"' || character === "'") {
                 for (i++; i < text.length && text[i] !== character; i++) if (text[i] === '\\') i++;
-            } else if (character === open) depth++;
-            else if (character === close && --depth === 0) return i + 1;
+            } else if (character === open) opened.push(i);
+            else if (character === close) {
+                opened.pop();
+                if (!opened.length) return i + 1;
+            }
         }
+        for (const position of opened) unclosed.add(position);
         return -1;
     }
     function stringLiteral(text, start) {
@@ -68,13 +73,14 @@ function (options) {
         return parse(`"${body}"`);
     }
     function assignments(text, script) {
+        const unclosed = new Set();
         const pattern = /(?:^|[;\s,(])(?:window|self|globalThis)(?:\.([A-Za-z_$][\w$]*)|\[\s*["']([\w$]+)["']\s*\])\s*=\s*|(?:^|[;\s])(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*/g;
         for (let match; (match = pattern.exec(text));) {
             const name = match[1] || match[2] || match[3];
             const start = pattern.lastIndex;
             let value;
             if (text[start] === '{' || text[start] === '[') {
-                const end = literalEnd(text, start);
+                const end = literalEnd(text, start, unclosed);
                 if (end < 0) continue;
                 value = parse(text.slice(start, end));
                 pattern.lastIndex = end;
