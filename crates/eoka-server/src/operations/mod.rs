@@ -403,6 +403,14 @@ impl OperationManager {
                         .await;
                 }
             }
+            if let Some(detail) = diagnostic
+                .as_ref()
+                .filter(|_| !navigation && dispatched.load(Ordering::Acquire))
+            {
+                manager
+                    .script()
+                    .leave_out(origin.as_ref(), &recorded.0, &detail.code);
+            }
             manager.script().forget(&id);
             let finish = store
                 .update(id.clone(), move |record| {

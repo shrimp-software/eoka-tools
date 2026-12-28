@@ -12562,7 +12562,7 @@
             "type": "string"
           },
           "warnings": {
-            "description": "Unstable steps saved because allow_unstable was set, and steps recorded without an expectation whose saved expectation was inferred.",
+            "description": "Unstable steps saved because allow_unstable was set, steps recorded without an expectation whose saved expectation was inferred, and actions left out because they were sent but did not verify.",
             "items": {
               "type": "string"
             },

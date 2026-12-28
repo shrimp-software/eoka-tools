@@ -401,3 +401,27 @@ fn a_fast_run_skips_the_human_pace_but_not_the_pages_reaction() {
     let (_, moves) = replay("own-pace", true);
     assert!(moves > 5, "{moves} pointer moves");
 }
+
+const CARD: &str = r#"<html><head><title>Pay</title></head><body><h1>Pay</h1>
+<input id=card oninput="this.value=this.value.replace(/\D/g,'').replace(/(.{4})(?=.)/g,'$1-')">
+<input id=zip></body></html>"#;
+
+#[test]
+#[ignore = "requires Chrome; saves a flow whose reformatted fill never verified"]
+fn a_saved_flow_names_the_fill_that_never_verified() {
+    let session = Session::agent("left-out-cli");
+    let site = Site::start(|path| (path == "/pay").then(|| Reply::html(CARD)).flatten());
+    session.run(&["open", &site.url("/pay")]);
+    let (_, filled, _) = session.output(&["fill", "css:#card", "12345678"]);
+    assert_eq!(filled["error_detail"]["code"], "value_mismatch", "{filled}");
+    session.run(&["fill", "css:#zip", "94105"]);
+    let script = session.directory.path().join("pay.yaml");
+    let saved = session.run(&["script", "save", &script.to_string_lossy()]);
+    assert_eq!(saved["steps"], 2, "{saved}");
+    assert_eq!(saved["warnings"].as_array().unwrap().len(), 1, "{saved}");
+    let warning = saved["warnings"][0].as_str().unwrap();
+    assert!(
+        warning.starts_with("fill css:#card (after step 1) was sent but ended in value_mismatch"),
+        "{warning}"
+    );
+}

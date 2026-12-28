@@ -50,6 +50,10 @@ pub fn answer(recorder: &std::sync::Mutex<Recorder>, cmd: &str, args: &Value) ->
                 Err(error) => return Some(Err(refused("invalid_input", error.to_string()))),
             };
             save(&recorder.steps(), &options, Remedies::new(None))
+                .map(|mut saved| {
+                    saved.warnings.extend(recorder.left_out(options.from_step));
+                    saved
+                })
                 .and_then(|saved| kept(saved, &options))
                 .map_err(|message| refused("script_not_saved", message))
                 .and_then(Reply::json)
