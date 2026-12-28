@@ -498,8 +498,8 @@ fn called(function: &str, argument: &Value) -> (&'static str, Value) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires Chrome; calls of one function run together and in order with the rest"]
-async fn scripts_of_one_function_overlap_and_the_next_call_waits_for_all_of_them() {
+#[ignore = "requires Chrome; scripts that only fetch run together and everything else waits for them"]
+async fn scripts_that_only_fetch_overlap_and_the_next_call_waits_for_all_of_them() {
     let site = Site::start().await;
     let client = Client::connect(EokaServer::listing(false)).await;
     done(&client, "navigate", json!({"url": site.url("/first")})).await;
@@ -507,43 +507,80 @@ async fn scripts_of_one_function_overlap_and_the_next_call_waits_for_all_of_them
     done(&client, "new_tab", json!({"url": site.url("/second")})).await;
     let second = current_tab(&client).await;
     let on = |tab: &str| ("switch_tab", json!({"tab_id": tab}));
+    let evaluated = |(ok, reply): &(bool, String)| {
+        assert!(*ok, "{reply}");
+        serde_json::from_str::<Value>(reply).unwrap()["data"].clone()
+    };
 
     let gate = "async url => (await fetch(url)).status";
     let calls: Vec<_> = (0..TOGETHER)
         .map(|k| called(gate, &json!(site.url(&format!("/gate?{k}")))))
         .collect();
-    for (ok, reply) in together(&client, &calls).await {
-        assert!(ok && reply.contains("200"), "{reply}");
+    for reply in together(&client, &calls).await {
+        assert_eq!(evaluated(&reply), 200);
     }
     assert_eq!(site.alone.load(Ordering::SeqCst), 0, "a script ran alone");
 
-    let note = "async n => {
-        const noted = name => localStorage.setItem(name, (localStorage.getItem(name) ?? '') + n);
-        noted('begun');
-        await new Promise(done => setTimeout(done, 40 * (4 - n)));
-        noted('ended');
-        return n;
-    }";
-    let look = "() => localStorage.getItem('begun') + ' ' + localStorage.getItem('ended').length";
-    for _ in 0..5 {
-        done(
-            &client,
-            "eval",
-            json!({"code": "() => localStorage.clear()"}),
-        )
-        .await;
+    let slow = "async url => { await fetch(url); return Date.now(); }";
+    let now = ("eval", json!({"code": "() => Date.now()"}));
+    for next in [
+        now.clone(),
+        called("(url) => Date.now()", &json!("")),
+        ("page_text", json!({})),
+    ] {
         let mut calls = vec![on(&first)];
-        calls.extend((0..4).map(|n| called(note, &json!(n))));
+        calls.extend((0..4).map(|_| called(slow, &json!(site.url("/slow")))));
         calls.push(on(&second));
-        calls.push(("eval", json!({"code": look})));
+        calls.push(next.clone());
+        calls.push(now.clone());
         let replies = together(&client, &calls).await;
-        for (n, (ok, reply)) in replies[1..5].iter().enumerate() {
-            assert!(
-                *ok && reply.contains(&format!("\"data\":{n}}}")),
-                "{n}: {reply}"
-            );
-        }
-        assert!(replies[6].1.contains("0123 4"), "{}", replies[6].1);
+        let ended = replies[1..5]
+            .iter()
+            .map(|reply| evaluated(reply).as_i64().unwrap())
+            .max()
+            .unwrap();
+        let begun = &replies[if next.0 == "eval" { 6 } else { 7 }];
+        let begun = evaluated(begun).as_i64().unwrap();
+        assert!(
+            begun + 20 >= ended,
+            "{next:?} ran {} ms early",
+            ended - begun
+        );
+    }
+    done(&client, "close", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; scripts that touch the page keep one at a time"]
+async fn scripts_that_change_the_page_after_an_await_never_mix() {
+    let site = Site::start().await;
+    let client = Client::connect(EokaServer::listing(false)).await;
+    done(&client, "navigate", json!({"url": site.url("/first")})).await;
+    let opens_and_reads = "async n => {
+        await new Promise(done => setTimeout(done, 10 * (4 - n)));
+        document.querySelector('#log').textContent = n;
+        await new Promise(done => setTimeout(done, 40));
+        return Number(document.querySelector('#log').textContent);
+    }";
+    let counts = "async n => {
+        const before = globalThis.total ?? 0;
+        await new Promise(done => setTimeout(done, 10));
+        return globalThis.total = before + n;
+    }";
+    let calls: Vec<_> = (0..4).map(|n| called(opens_and_reads, &json!(n))).collect();
+    for (n, (ok, reply)) in together(&client, &calls).await.iter().enumerate() {
+        assert!(
+            *ok && reply.contains(&format!("\"data\":{n}}}")),
+            "{n}: {reply}"
+        );
+    }
+    let calls = vec![called(counts, &json!(1)); 4];
+    for (n, (ok, reply)) in together(&client, &calls).await.iter().enumerate() {
+        let total = n + 1;
+        assert!(
+            *ok && reply.contains(&format!("\"data\":{total}}}")),
+            "{total}: {reply}"
+        );
     }
     done(&client, "close", json!({})).await;
 }

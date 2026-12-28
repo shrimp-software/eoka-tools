@@ -205,9 +205,14 @@ together, the wait first. A wait looks at the page, and `network wait` notes the
 last recorded request, before anything runs beside it. Reads, `view`, `eval`,
 `fetch` and closing the tab still run after the wait, and a wait for a fixed time
 or for network idle lets nothing past. `eval` calls from a program or an MCP client
-that pass `arguments` to the same `function` overlap on one tab, each starting once
-the one before has returned or reached its first `await`; every other call, on any
-tab, waits until all of them have finished. Send an action that must follow the wait
+that pass `arguments` to the same `function` run together on one tab, at most 32 at
+once, when that function can only fetch and compute, such as
+`async url => (await fetch(url)).status`. They answer in any order, and every other
+call, on any tab, waits until all of them have finished. A function that uses
+anything of the page (`document`, `window`, `this`, storage, a global of its own), or
+sends a `fetch` with another method, a body or options it did not write out, still
+runs one at a time, and so does one longer than 1,000 bytes. If the page navigates by
+itself, all the scripts running then fail. Send an action that must follow the wait
 only after its reply. `tab new URL` (`new_tab` in MCP) commands that
 arrive one after another load their pages together when the sites differ, two per
 processor and at most 8 at once. Tabs of one site (hosts with the same last two

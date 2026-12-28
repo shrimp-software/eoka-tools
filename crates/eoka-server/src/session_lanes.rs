@@ -9,6 +9,8 @@ use crate::runtime::lanes::{only_reads, Lane, Lanes, Overtakes};
 use crate::runtime::{called_function, runs_beside_waits, Turn};
 use crate::sync::lock;
 
+mod page_free;
+
 const MAX_APART: usize = 32;
 
 pub fn tab_loads_at_once() -> usize {
@@ -74,7 +76,9 @@ impl Admission {
             return Self::loading_tab(url);
         }
         let called = match request {
-            Request::Eval(args) if args.function => called_function(&request.args_json()),
+            Request::Eval(args) if page_free::only_fetches_and_computes(args) => {
+                called_function(&request.args_json())
+            }
             _ => None,
         };
         if let (Some(function), Some(tab)) = (called, tab) {

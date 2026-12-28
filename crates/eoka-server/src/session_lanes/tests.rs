@@ -204,13 +204,16 @@ fn script(tab: &str, argument: u64) -> Admission {
 }
 
 #[test]
-fn only_calls_of_one_function_with_arguments_leave_the_turn() {
+fn only_functions_that_leave_the_page_alone_run_beside_each_other() {
     assert_eq!(script("a", 1), script("a", 2));
     assert!(matches!(script("a", 1).lane, Lane::PageScript(..)));
     for call in [
         json!({"function": true, "code": "n => n"}),
         json!({"code": "n => n", "arguments": [1]}),
         json!({"code": "1"}),
+        json!({"function": true, "code": "n => n", "arguments": [1], "raw": true}),
+        json!({"function": true, "code": "async id => { document.getElementById(id).click(); await 0; return document.title }", "arguments": ["a"]}),
+        json!({"function": true, "code": "url => fetch(url, {method: 'POST'})", "arguments": ["/a"]}),
     ] {
         let admission = admission("eval", call.clone());
         assert_eq!(admission.lane, Lane::Page("tab".into()), "{call}");
@@ -219,7 +222,7 @@ fn only_calls_of_one_function_with_arguments_leave_the_turn() {
 }
 
 #[tokio::test]
-async fn scripts_of_one_function_overlap_once_begun_and_every_tab_waits_for_them() {
+async fn scripts_of_one_function_overlap_and_every_other_call_waits_for_them() {
     let lanes = SessionLanes::default();
     let first = starts(lanes.enter(script("a", 1), "eval")).await;
     let mut second = lanes.enter(script("a", 2), "eval");
@@ -227,12 +230,8 @@ async fn scripts_of_one_function_overlap_once_begun_and_every_tab_waits_for_them
         second.started.try_recv().is_err(),
         "a script began too soon"
     );
-    let turn = first.turn();
-    let begun = turn.leave_once_wanted(std::future::pending::<()>(), async { true });
-    let second = tokio::select! {
-        () = begun => unreachable!(),
-        second = starts(second) => second,
-    };
+    first.turn().leave();
+    let second = starts(second).await;
     let of = |cmd: &str, args: Value, tab: &str| Admission::of(&request(cmd, args), Some(tab));
     let mut held = Vec::new();
     for admission in [
