@@ -24,12 +24,7 @@ impl Engine {
                 "Only Eoka-owned Chrome supports downloads",
             )));
         }
-        if self.downloads.is_active() {
-            return Err(rejected(failure(
-                "download_busy",
-                "A download is already active",
-            )));
-        }
+        let seat = self.downloads.admit(&args).await.map_err(rejected)?;
         let page = &state
             .current_tab()
             .ok_or_else(|| unavailable("No selected page".into()))?
@@ -42,6 +37,10 @@ impl Engine {
             ),
             None => None,
         };
-        start_response(self.downloads.start(state, page, args, selector).await)
+        start_response(
+            self.downloads
+                .start(state, page, args, selector, seat)
+                .await,
+        )
     }
 }
