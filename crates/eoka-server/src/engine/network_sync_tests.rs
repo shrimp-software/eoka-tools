@@ -750,3 +750,18 @@ async fn removing_every_rule_asks_all_tabs_at_once_and_survives_being_cancelled(
     assert_eq!(fixture.engine.intercept.log().len(), intercepted);
     fixture.close().await;
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn closing_a_tab_moves_to_one_without_an_alert() {
+    let mut fixture = Fixture::open(5).await;
+    fixture.record(4, 200_000).await;
+    for tab in 0..3 {
+        fixture.show_alert(tab).await;
+    }
+    let closed = json!({ "tab_id": fixture.tabs[4] });
+    fixture.on(4, "tab_close", closed).await.unwrap();
+    let landed = fixture.engine.current_page().unwrap();
+    assert_eq!(landed.target_id().as_str(), fixture.tabs[3]);
+    fixture.close().await;
+}
