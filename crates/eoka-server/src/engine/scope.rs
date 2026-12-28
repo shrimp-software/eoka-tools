@@ -279,7 +279,7 @@ impl Engine {
         {
             return answered(self.handle_on(tab_id, request, spoken).await);
         }
-        if let Err(error) = self.select(tab_id).await {
+        if let Err(error) = self.select(tab_id, &request).await {
             return answered(Err(error));
         }
         self.spoken = spoken.map(str::to_owned);

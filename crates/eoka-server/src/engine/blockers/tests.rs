@@ -108,6 +108,35 @@ fn subframes_other_sessions_and_same_document_changes_do_not_block_the_tab() {
 }
 
 #[test]
+fn an_answered_dialog_stops_blocking_before_chrome_reports_it_closed() {
+    let mut sessions = Sessions::default();
+    let alert = json!({"type":"alert","message":"first"});
+    let first = Instant::now();
+    sessions.apply(
+        Some("session"),
+        "Page.javascriptDialogOpening",
+        &alert,
+        first,
+    );
+    assert!(sessions.answered("session", first));
+    assert!(sessions.current("session", "top").is_none());
+    assert!(!event(
+        &mut sessions,
+        "Page.javascriptDialogClosed",
+        json!({"result":true})
+    ));
+    let second = first + Duration::from_millis(1);
+    sessions.apply(
+        Some("session"),
+        "Page.javascriptDialogOpening",
+        &alert,
+        second,
+    );
+    assert!(!sessions.answered("session", first));
+    assert!(sessions.current("session", "top").is_some());
+}
+
+#[test]
 fn a_dialog_outranks_a_pending_navigation_and_detach_forgets_the_session() {
     let mut sessions = Sessions::default();
     event(

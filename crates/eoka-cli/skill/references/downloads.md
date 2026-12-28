@@ -29,7 +29,8 @@ says which). Publication never
 overwrites an existing destination. `--expect-bytes` verifies a known size.
 `--start-timeout-ms` bounds native-start detection (default 30000, maximum 300000);
 `--timeout-ms` only bounds a wait. Neither wait timeout nor client exit cancels the
-transfer. One file runs at a time per session.
+transfer. Up to 16 `--url` downloads into one directory run at the same time per
+session; a `--click` download runs alone. Others are refused with `download_busy`.
 
 | Evidence | Next step |
 | --- | --- |
@@ -70,7 +71,8 @@ the download never ran or using a browser restart as a retry strategy.
 
 1. Open and inspect each page in the named session. Record explicit unavailability
    when the page provides that evidence.
-2. Start at most one file at a time. Let `download --click` perform the only click.
+2. Start known attachment URLs together with `--url` (at most 16, one directory).
+   Start clicks one file at a time and let `download --click` perform the only click.
 3. Save the response and ID before waiting. A nonzero wait exit can leave work active.
 4. Finish the job, or cancel and confirm a terminal state, before navigating to the
    next item. Keep the browser open between files.

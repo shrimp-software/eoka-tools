@@ -29,7 +29,7 @@ async function fixture(t, { delayMs = 0, chunks = false, packaged = true } = {})
   await cp(join(nodeRoot, 'dist'), join(sdk, 'dist'), { recursive: true });
   await writeFile(join(sdk, 'package.json'), JSON.stringify({ type: 'module' }));
   await mkdir(join(sdk, 'node_modules'), { recursive: true });
-  await symlink(join(nodeRoot, 'node_modules', 'ajv'), join(sdk, 'node_modules', 'ajv'), 'dir');
+  for (const name of ['ajv', 'proxy-agent']) await symlink(join(nodeRoot, 'node_modules', name), join(sdk, 'node_modules', name), 'dir');
   await mkdir(join(sdk, 'node_modules', '@puppeteer'));
   await symlink(join(nodeRoot, 'node_modules', '@puppeteer', 'browsers'), join(sdk, 'node_modules', '@puppeteer', 'browsers'), 'dir');
   const manifestPath = join(sdk, 'dist', 'release-manifest.json');

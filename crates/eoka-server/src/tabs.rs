@@ -138,8 +138,12 @@ impl Tabs {
         self.len() == 0
     }
 
-    pub fn any_id(&self) -> Option<String> {
-        lock(&self.registry).tabs.keys().next().cloned()
+    pub fn next_id(&self) -> Option<String> {
+        let tabs = self.entries();
+        tabs.iter()
+            .find(|(_, page)| crate::engine::blockers::current(page).is_none())
+            .or(tabs.first())
+            .map(|(id, _)| id.clone())
     }
 
     pub fn entries(&self) -> Vec<(String, Page)> {

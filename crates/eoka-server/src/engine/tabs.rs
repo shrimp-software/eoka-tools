@@ -177,7 +177,7 @@ impl Engine {
         let state = self.require_state_mut()?;
         state.close_tab(&tab_id).await?;
         if let Some(session) = closing_session {
-            self.disable_fetch_session(&session).await;
+            self.disable_fetch_sessions(&[session]).await;
         }
         self.sync_current_target_features().await?;
         Ok(Reply::text(format!("Closed tab [{tab_id}]")))

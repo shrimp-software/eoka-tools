@@ -1,17 +1,17 @@
 use super::{
     failure,
     files::{self, Destination, Publication},
+    listener::Feed,
     loads::Loads,
     redact_url, DownloadJob,
 };
-use eoka::{DownloadEvent, DownloadWatch, NativeDownloadState, Page};
+use eoka::{DownloadEvent, NativeDownloadState, Page};
 use eoka_protocol::{ActionStatus, DownloadState, ErrorDetail};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::future::IntoFuture;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::OwnedSemaphorePermit;
 
 pub(super) struct AuxiliaryPage(Option<Page>);
 
@@ -96,14 +96,13 @@ impl Trigger {
 
 pub(super) struct Transfer {
     pub job: DownloadJob,
-    pub native: DownloadWatch,
+    pub feed: Feed,
     pub destination: Arc<Destination>,
     pub page: Page,
     pub auxiliary: Option<AuxiliaryPage>,
     pub trigger: Trigger,
     pub expected_bytes: Option<u64>,
     pub start_timeout: Duration,
-    pub permit: OwnedSemaphorePermit,
     pub action_status: ActionStatus,
 }
 
@@ -120,8 +119,7 @@ impl Transfer {
         }
         if result.is_err() {
             if let Some(guid) = &guid {
-                let _ = self
-                    .native
+                self.feed
                     .cancel(&eoka::DownloadId::from(guid.as_str()))
                     .await;
             }
@@ -144,24 +142,19 @@ impl Transfer {
             )
             .await);
         }
-        let restore = self.native.stop().await;
+        let left = self.feed.leave().await;
         let auxiliary_cleanup = if let Some(mut auxiliary) = self.auxiliary.take() {
             auxiliary.close().await
         } else {
             Ok(())
         };
         let destination = self.destination.clone();
-        let retained = tokio::task::spawn_blocking(move || destination.retained_path())
-            .await
-            .map_err(|_| failure("download_cleanup_failed", "Staging cleanup worker failed"));
-        let result = result
-            .and(restore.map_err(|_| failure(
-                "download_cleanup_failed",
-                "Could not restore browser download settings; restart the browser before another download",
-            )))
-            .and(auxiliary_cleanup);
+        let retained =
+            tokio::task::spawn_blocking(move || destination.retained_path(guid.as_deref()))
+                .await
+                .map_err(|_| failure("download_cleanup_failed", "Staging cleanup worker failed"));
+        let result = result.and(left).and(auxiliary_cleanup);
         let published = *crate::sync::lock(&self.job.publication) == Publication::Published;
-        drop(self.permit);
         let final_record = self
             .job
             .update(|record| {
@@ -228,6 +221,7 @@ impl Transfer {
             .into_iter()
             .map(|frame| frame.info.id)
             .collect();
+        self.feed.expect_from(frames);
         let start_timeout = self.start_timeout;
         let refused = async {
             match loads {
@@ -288,7 +282,7 @@ impl Transfer {
                     }
                     return Ok(());
                 },
-                event = self.native.next_event() => event.map_err(|_| failure("download_event_loss", "Native download event stream disconnected or lost events"))?,
+                event = self.feed.next_event() => event?,
             };
             match event {
                 DownloadEvent::Beginning(begin) => {
@@ -298,30 +292,16 @@ impl Transfer {
                             "Invalid native download identifier",
                         ));
                     }
-                    let matches = frames.contains(&begin.frame_id)
-                        || self.native.has_opener_ancestor(
-                            &eoka::TargetId::from(begin.frame_id.as_str()),
-                            self.page.target_id(),
-                        )
-                        || belongs_to_page(&self.page, begin.frame_id.as_str()).await;
-                    if !matches {
-                        self.native.cancel(&begin.guid).await.map_err(|_| {
-                            failure(
-                                "download_cleanup_failed",
-                                "Could not cancel unrelated download",
-                            )
-                        })?;
-                        continue;
-                    }
                     if guid.as_deref().is_some_and(|id| id != begin.guid) {
-                        let _ = self.native.cancel(&begin.guid).await;
+                        self.feed.cancel(&begin.guid).await;
                         self.job.cancel();
                         return Err(failure("download_multiple_files", "The trigger started multiple downloads; only single-file actions are supported"));
                     }
                     *guid = Some(begin.guid.clone().into_string());
-                    let named = self
-                        .destination
-                        .name_in_directory(&begin.suggested_filename);
+                    let named = self.feed.seat().and_then(|seat| {
+                        self.destination
+                            .name_in_directory(&begin.suggested_filename, seat)
+                    });
                     self.job
                         .update(|record| {
                             if let Some(named) = &named {
@@ -423,42 +403,4 @@ fn byte_count(value: f64) -> Result<u64, ErrorDetail> {
         ));
     }
     Ok(value as u64)
-}
-
-async fn belongs_to_page(page: &Page, frame_id: &str) -> bool {
-    if page
-        .frames()
-        .await
-        .is_ok_and(|frames| frames.iter().any(|frame| frame.info.id == frame_id))
-    {
-        return true;
-    }
-    let Ok(targets) = page
-        .session()
-        .transport()
-        .send::<_, Value>("Target.getTargets", &json!({}))
-        .await
-    else {
-        return false;
-    };
-    let Some(targets) = targets["targetInfos"].as_array() else {
-        return false;
-    };
-    let mut current = frame_id;
-    for _ in 0..16 {
-        let Some(target) = targets
-            .iter()
-            .find(|target| target["targetId"].as_str() == Some(current))
-        else {
-            return false;
-        };
-        let Some(opener) = target["openerId"].as_str() else {
-            return false;
-        };
-        if opener == page.target_id() {
-            return true;
-        }
-        current = opener;
-    }
-    false
 }

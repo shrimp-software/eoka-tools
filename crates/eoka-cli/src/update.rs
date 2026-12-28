@@ -14,6 +14,9 @@ const BINARIES_IN_INSTALL_ORDER: [&str; 2] = ["eoka-mcp", "eoka"];
 const MAX_ARCHIVE_BYTES: usize = 256 * 1024 * 1024;
 const MAX_METADATA_BYTES: usize = 4 * 1024 * 1024;
 const WRITER_STILL_OPEN_RETRIES: u32 = 20;
+const ATTEMPTS_WITHOUT_PROGRESS: u32 = 4;
+const IDLE_LIMIT: Duration = Duration::from_secs(60);
+const FIRST_RETRY: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Version(u64, u64, u64);
@@ -51,7 +54,8 @@ fn http_client() -> ureq::Agent {
     ureq::Agent::config_builder()
         .user_agent(concat!("eoka-cli/", env!("CARGO_PKG_VERSION")))
         .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_global(Some(Duration::from_secs(300)))
+        .timeout_per_read(Some(IDLE_LIMIT))
+        .timeout_recv_response(Some(IDLE_LIMIT))
         .tls_config(
             ureq::tls::TlsConfig::builder()
                 .root_certs(ureq::tls::RootCerts::PlatformVerifier)
@@ -61,20 +65,103 @@ fn http_client() -> ureq::Agent {
         .into()
 }
 
-async fn get_bytes(client: &ureq::Agent, url: &str, limit: usize) -> Result<Vec<u8>, String> {
-    let client = client.clone();
-    let owned_url = url.to_string();
-    let outcome = tokio::task::spawn_blocking(move || {
-        client
-            .get(&owned_url)
-            .call()?
+#[derive(Default)]
+struct Body {
+    bytes: Vec<u8>,
+    resumed: bool,
+}
+
+impl Body {
+    fn restart(&mut self) {
+        self.bytes.clear();
+        self.resumed = false;
+    }
+
+    fn receive(
+        &mut self,
+        client: &ureq::Agent,
+        url: &str,
+        limit: usize,
+    ) -> Result<(), ureq::Error> {
+        let mut request = client.get(url);
+        if !self.bytes.is_empty() {
+            request = request.header("range", format!("bytes={}-", self.bytes.len()));
+        }
+        let mut response = request.call()?;
+        let continues = response.status() == 206
+            && response
+                .headers()
+                .get("content-range")
+                .and_then(|range| range.to_str().ok())
+                .is_some_and(|range| range.starts_with(&format!("bytes {}-", self.bytes.len())));
+        if continues {
+            self.resumed = true;
+        } else {
+            self.restart();
+        }
+        let room = limit - self.bytes.len();
+        response
             .body_mut()
             .with_config()
-            .limit(limit as u64)
-            .read_to_vec()
-    })
-    .await
-    .map_err(|error| format!("Request to {url} failed: {error}"))?;
+            .limit(room as u64)
+            .reader()
+            .read_to_end(&mut self.bytes)
+            .map_err(ureq::Error::from)?;
+        Ok(())
+    }
+}
+
+fn worth_retrying(error: &ureq::Error) -> bool {
+    match error {
+        ureq::Error::StatusCode(status) => *status >= 500 || matches!(status, 408 | 416),
+        ureq::Error::BodyExceedsLimit(_) => false,
+        _ => true,
+    }
+}
+
+fn receive_all(
+    client: &ureq::Agent,
+    url: &str,
+    limit: usize,
+    resume: bool,
+) -> Result<Body, ureq::Error> {
+    let mut body = Body::default();
+    let mut furthest = 0;
+    let mut stuck = 0;
+    loop {
+        let started = std::time::Instant::now();
+        let Err(error) = body.receive(client, url, limit) else {
+            return Ok(body);
+        };
+        if body.bytes.len() > furthest {
+            furthest = body.bytes.len();
+            stuck = 0;
+        } else if started.elapsed() >= IDLE_LIMIT {
+            return Err(error);
+        }
+        stuck += 1;
+        if stuck == ATTEMPTS_WITHOUT_PROGRESS || !worth_retrying(&error) {
+            return Err(error);
+        }
+        if !resume || matches!(error, ureq::Error::StatusCode(416)) {
+            body.restart();
+        }
+        std::thread::sleep(FIRST_RETRY * 2u32.pow(stuck - 1));
+    }
+}
+
+async fn get_body(
+    client: &ureq::Agent,
+    url: &str,
+    limit: usize,
+    resume: bool,
+) -> Result<Body, String> {
+    let client = client.clone();
+    let owned_url = url.to_string();
+    let outcome =
+        tokio::task::spawn_blocking(move || receive_all(&client, &owned_url, limit, resume))
+            .await
+            .map_err(|error| format!("Request to {url} failed: {error}"))?;
     outcome.map_err(|error| match error {
         ureq::Error::StatusCode(status) => {
             let hint = if matches!(status, 403 | 429) {
@@ -91,8 +178,8 @@ async fn get_bytes(client: &ureq::Agent, url: &str, limit: usize) -> Result<Vec<
 
 async fn latest_version(client: &ureq::Agent, api_base: &str) -> Result<Version, String> {
     let url = format!("{api_base}/repos/{REPOSITORY}/releases?per_page=100");
-    let body = get_bytes(client, &url, MAX_METADATA_BYTES).await?;
-    let releases: Vec<Value> = serde_json::from_slice(&body)
+    let body = get_body(client, &url, MAX_METADATA_BYTES, false).await?;
+    let releases: Vec<Value> = serde_json::from_slice(&body.bytes)
         .map_err(|error| format!("Could not parse the release list: {error}"))?;
     releases
         .iter()
@@ -130,17 +217,23 @@ async fn download_verified(
 ) -> Result<Vec<u8>, String> {
     let asset = format!("eoka-{target}.tar.gz");
     let release = format!("{download_base}/{TAG_PREFIX}{version}");
-    let sums = get_bytes(client, &format!("{release}/SHA256SUMS"), MAX_METADATA_BYTES).await?;
-    let expected = expected_checksum(&String::from_utf8_lossy(&sums), &asset)
+    let sums_url = format!("{release}/SHA256SUMS");
+    let sums = get_body(client, &sums_url, MAX_METADATA_BYTES, false).await?;
+    let expected = expected_checksum(&String::from_utf8_lossy(&sums.bytes), &asset)
         .ok_or_else(|| format!("SHA256SUMS for {version} has no entry for {asset}"))?;
-    let archive = get_bytes(client, &format!("{release}/{asset}"), MAX_ARCHIVE_BYTES).await?;
-    let actual = sha256_hex(&archive);
+    let archive_url = format!("{release}/{asset}");
+    let mut archive = get_body(client, &archive_url, MAX_ARCHIVE_BYTES, true).await?;
+    let mut actual = sha256_hex(&archive.bytes);
+    if actual != expected && archive.resumed {
+        archive = get_body(client, &archive_url, MAX_ARCHIVE_BYTES, false).await?;
+        actual = sha256_hex(&archive.bytes);
+    }
     if actual != expected {
         return Err(format!(
             "Checksum mismatch for {asset}: expected {expected}, got {actual}. Nothing was installed."
         ));
     }
-    Ok(archive)
+    Ok(archive.bytes)
 }
 
 fn extract_binaries(archive: &[u8]) -> Result<[Vec<u8>; 2], String> {
@@ -492,6 +585,138 @@ mod tests {
             }
         });
         format!("http://{address}")
+    }
+
+    #[derive(Clone)]
+    struct Reply {
+        body: Vec<u8>,
+        cut_after: Option<usize>,
+        ranges: bool,
+    }
+
+    impl Reply {
+        fn whole(body: &[u8]) -> Self {
+            Self {
+                body: body.to_vec(),
+                cut_after: None,
+                ranges: true,
+            }
+        }
+
+        fn cut(body: &[u8], cut_after: usize) -> Self {
+            Self {
+                cut_after: Some(cut_after),
+                ..Self::whole(body)
+            }
+        }
+    }
+
+    async fn serve_unreliably(
+        sums: String,
+        mut replies: Vec<Reply>,
+    ) -> (String, Arc<std::sync::Mutex<Vec<usize>>>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let offsets = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = offsets.clone();
+        replies.reverse();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut request = Vec::new();
+                let mut buffer = [0u8; 1024];
+                while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    match stream.read(&mut buffer).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => request.extend_from_slice(&buffer[..read]),
+                    }
+                }
+                let request = String::from_utf8_lossy(&request).to_lowercase();
+                let reply = if request.contains("/sha256sums ") {
+                    Reply::whole(sums.as_bytes())
+                } else {
+                    let asked = request
+                        .split_once("range: bytes=")
+                        .and_then(|(_, range)| range.split_once('-'))
+                        .map_or(0, |(offset, _)| offset.parse().unwrap());
+                    seen.lock().unwrap().push(asked);
+                    if replies.len() > 1 {
+                        replies.pop().unwrap()
+                    } else {
+                        replies[0].clone()
+                    }
+                };
+                let asked = match seen.lock().unwrap().last() {
+                    Some(&offset) if reply.ranges && !request.contains("/sha256sums ") => offset,
+                    _ => 0,
+                };
+                let size = reply.body.len();
+                let head = if asked >= size {
+                    "HTTP/1.1 416 Range Not Satisfiable\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_string()
+                } else if asked > 0 {
+                    format!("HTTP/1.1 206 Partial Content\r\ncontent-range: bytes {asked}-{}/{size}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", size - 1, size - asked)
+                } else {
+                    format!(
+                        "HTTP/1.1 200 OK\r\ncontent-length: {size}\r\nconnection: close\r\n\r\n"
+                    )
+                };
+                let rest = &reply.body[asked.min(size)..];
+                let _ = stream.write_all(head.as_bytes()).await;
+                let _ = stream
+                    .write_all(&rest[..reply.cut_after.unwrap_or(rest.len()).min(rest.len())])
+                    .await;
+                let _ = stream.shutdown().await;
+            }
+        });
+        (format!("http://{address}"), offsets)
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_download_resumes_and_is_still_verified() {
+        let archive = b"release archive ".repeat(4096);
+        let other = b"another archive ".repeat(4096);
+        let cut = archive.len() / 4;
+        let sums = format!("{}  eoka-{TARGET}.tar.gz\n", sha256_hex(&archive));
+        let whole = || Reply::whole(&archive);
+        let ignores_range = Reply {
+            ranges: false,
+            ..whole()
+        };
+        for (name, replies, expected_offsets, succeeds) in [
+            (
+                "cut twice",
+                vec![
+                    Reply::cut(&archive, cut),
+                    Reply::cut(&archive, cut),
+                    whole(),
+                ],
+                vec![0, cut, 2 * cut],
+                true,
+            ),
+            (
+                "ignores Range",
+                vec![Reply::cut(&archive, cut), ignores_range],
+                vec![0, cut],
+                true,
+            ),
+            (
+                "changed between tries",
+                vec![Reply::cut(&other, cut), whole()],
+                vec![0, cut, 0],
+                true,
+            ),
+            ("wrong bytes", vec![Reply::whole(&other)], vec![0], false),
+            (
+                "no progress",
+                vec![Reply::cut(&archive, cut), Reply::cut(&archive, 0)],
+                vec![0, cut, cut, cut],
+                false,
+            ),
+        ] {
+            let (base, offsets) = serve_unreliably(sums.clone(), replies).await;
+            let fetched = download_verified(&http_client(), &base, Version(1, 2, 3), TARGET).await;
+            assert_eq!(fetched.is_ok(), succeeds, "{name}: {:?}", fetched.err());
+            assert_eq!(*offsets.lock().unwrap(), expected_offsets, "{name}");
+        }
     }
 
     fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {

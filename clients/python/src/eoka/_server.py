@@ -11,19 +11,16 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.request
 from collections import deque
 from enum import Enum
 from pathlib import Path
 
-from ._codes import Code
-from ._errors import EokaError, coded
+from ._download import download_turn, fetch, launch_error
 from ._release import SERVER_SHA256
 from ._transport import MAX_MESSAGE_BYTES
 from ._version import __version__
 
 RELEASE_BASE_URL = "https://github.com/shrimp-software/eoka-tools/releases/download"
-MAX_ASSET_BYTES = 512 * 1024 * 1024
 STDERR_TAIL_LINES = 40
 UNUSED_SERVER_SECONDS = 7 * 24 * 60 * 60
 
@@ -34,10 +31,6 @@ class Source(Enum):
     CONFIGURED = "configured"
     PATH = "path"
     DOWNLOADED = "downloaded"
-
-
-def launch_error(message: str) -> EokaError:
-    return coded(Code.LAUNCH_FAILED, message)
 
 
 def asset_suffix(system: str | None = None, machine: str | None = None) -> str:
@@ -79,18 +72,6 @@ def resolve_server(explicit: str | os.PathLike[str] | None, auto_download: bool)
     return ensure_server_binary(), Source.DOWNLOADED
 
 
-def _fetch(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": f"eoka-python/{__version__}"})
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            data: bytes = response.read(MAX_ASSET_BYTES + 1)
-    except OSError as error:
-        raise launch_error(f"downloading {url} failed: {error}") from error
-    if len(data) > MAX_ASSET_BYTES:
-        raise launch_error(f"downloading {url}: larger than {MAX_ASSET_BYTES} bytes")
-    return data
-
-
 def _checksum(checksums: bytes, asset: str) -> str:
     for line in checksums.decode("utf-8", "replace").splitlines():
         parts = line.split()
@@ -110,21 +91,34 @@ def ensure_server_binary() -> str:
     suffix = asset_suffix()
     asset = f"eoka-server-{suffix}"
     destination = cache_root() / "eoka" / f"eoka-server-{__version__}-{suffix}"
-    record = destination.with_name(destination.name + ".sha256")
     want = SERVER_SHA256.get(asset)
-    recorded = record.read_text().strip() if record.exists() else None
-    expected = want or recorded
-    if expected and _verified(destination, expected):
-        _mark_used(record)
-        _prune_unused_servers(destination, suffix)
-        return str(destination)
+    if not _reusable(destination, want):
+        with download_turn(destination):
+            if not _reusable(destination, want):
+                _download_server(asset, destination, want)
+    _prune_unused_servers(destination, suffix)
+    return str(destination)
+
+
+def _record(binary: Path) -> Path:
+    return binary.with_name(binary.name + ".sha256")
+
+
+def _reusable(destination: Path, want: str | None) -> bool:
+    record = _record(destination)
+    expected = want or (record.read_text().strip() if record.exists() else None)
+    if not expected or not _verified(destination, expected):
+        return False
+    _mark_used(record)
+    return True
+
+
+def _download_server(asset: str, destination: Path, want: str | None) -> None:
     release = f"{RELEASE_BASE_URL}/v{__version__}"
     if want is None:
-        want = _checksum(_fetch(f"{release}/SHA256SUMS"), asset)
-    data = _fetch(f"{release}/{asset}")
-    got = hashlib.sha256(data).hexdigest()
-    if got != want:
-        raise launch_error(f"checksum mismatch for {asset}: got {got}, want {want}")
+        want = _checksum(fetch(f"{release}/SHA256SUMS"), asset)
+    data = fetch(f"{release}/{asset}", want)
+    record = _record(destination)
     try:
         destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         handle, temporary = tempfile.mkstemp(prefix=destination.name, suffix=".tmp", dir=destination.parent)
@@ -136,12 +130,10 @@ def ensure_server_binary() -> str:
         except BaseException:
             Path(temporary).unlink(missing_ok=True)
             raise
-        record.write_text(got + "\n")
+        record.write_text(want + "\n")
         os.chmod(record, 0o600)
     except OSError as error:
         raise launch_error(f"installing the downloaded eoka-server in {destination.parent} failed: {error}") from error
-    _prune_unused_servers(destination, suffix)
-    return str(destination)
 
 
 def _mark_used(record: Path) -> None:
@@ -156,12 +148,13 @@ def _prune_unused_servers(keep: Path, suffix: str) -> None:
     for binary in keep.parent.glob(f"eoka-server-*-{suffix}"):
         if binary == keep:
             continue
-        record = binary.with_name(binary.name + ".sha256")
+        record = _record(binary)
         try:
             used = (record if record.exists() else binary).stat().st_mtime
             if used < cutoff:
                 binary.unlink()
                 record.unlink(missing_ok=True)
+                binary.with_name(binary.name + ".lock").unlink(missing_ok=True)
         except OSError:
             continue
 
