@@ -378,9 +378,8 @@ fn logged_in_arrival_order(count: usize, action: &str) -> Vec<(String, String)> 
 async fn unanswered_pauses_do_not_hold_up_others_and_keep_arrival_order() {
     let files = tempfile::tempdir().unwrap();
     let respond = files.path().join("mock.json");
-    let capture = files.path().join("capture.json");
     std::fs::write(&respond, b"{}").unwrap();
-    let mut held = HeldAnswers::start(Some(capture.clone()), respond).await;
+    let mut held = HeldAnswers::start(None, respond).await;
     held.pause(100).await;
     held.expect_answers(0..64).await;
     held.expect_no_answer().await;
@@ -389,8 +388,25 @@ async fn unanswered_pauses_do_not_hold_up_others_and_keep_arrival_order() {
     held.release().await;
     assert!(held.worker.settler().settle().await);
     assert_eq!(held.logged(), logged_in_arrival_order(100, "responded"));
+    assert_eq!(held.failures.load(Ordering::Relaxed), 0);
+    held.worker.stop().await;
+}
+
+#[tokio::test]
+async fn a_capture_file_keeps_the_last_request_to_arrive() {
+    let files = tempfile::tempdir().unwrap();
+    let respond = files.path().join("mock.json");
+    let capture = files.path().join("capture.json");
+    std::fs::write(&respond, b"{}").unwrap();
+    let mut held = HeldAnswers::start(Some(capture.clone()), respond).await;
+    for id in 0..5 {
+        held.peer.events.send(id.to_string()).await.unwrap();
+        held.expect_answers(id..id + 1).await;
+        held.release().await;
+    }
+    assert!(held.worker.settler().settle().await);
     let captured: Value = serde_json::from_slice(&std::fs::read(&capture).unwrap()).unwrap();
-    assert_eq!(captured["url"], "http://fixture.test/accepted/99");
+    assert_eq!(captured["url"], "http://fixture.test/accepted/4");
     assert_eq!(held.failures.load(Ordering::Relaxed), 0);
     held.worker.stop().await;
 }
