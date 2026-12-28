@@ -61,6 +61,37 @@ fn turnstile_solve_and_auto_solve_watcher_stop_with_the_browser() {
 
 #[test]
 #[ignore = "requires Chrome"]
+fn turnstile_survives_the_navigations_of_a_page_that_resolves() {
+    let opened = Instant::now();
+    let address = serve(move |_| {
+        let body = if opened.elapsed() < Duration::from_secs(2) {
+            "<title>Just a moment...</title><script>location.replace('/')</script>"
+        } else {
+            "<title>Shop</title>"
+        };
+        ("text/html", body.into())
+    });
+    let (root, state, scratch) = directories();
+    let mut server = Sidecar::start(&state, &scratch);
+    let page = launch(&mut server, &root.path().join("profile"));
+    let left = server.request(
+        3,
+        "eval",
+        json!({"pageId":page,"function":true,"code":format!("()=>{{location.href='http://{address}/';return 1}}")}),
+    );
+    assert!(left.get("error").is_none(), "{left}");
+    std::thread::sleep(Duration::from_millis(500));
+    let solved = server.request(
+        4,
+        "captcha.turnstile",
+        json!({"pageId":page,"timeout_ms":20_000}),
+    );
+    assert_eq!(solved["result"]["clicks"], 0, "{solved}");
+    server.shutdown(5);
+}
+
+#[test]
+#[ignore = "requires Chrome"]
 fn waits_are_independent_pending_ceiling_is_enforced_and_shutdown_cancels_all() {
     let (root, state, scratch) = directories();
     let profile = root.path().join("profile");
