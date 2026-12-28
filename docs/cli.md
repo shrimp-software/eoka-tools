@@ -95,7 +95,9 @@ what blocks its tab. MCP tools and Tack receive the same codes. See [agent brows
 
 `view` is the one page read: the selected page URL/title, document readiness
 (when not complete), visible headings and status/alert messages, every control
-with its `@eN` reference, and up to 2,000 characters of visible text. When the
+with its `@eN` reference, and up to 2,000 characters of visible text. A control
+without a name, or with a name others share, also says which table row, list item
+or card it is in (`button "Actions" in "Lamp 3"`; `row` in the JSON). When the
 page does not fit, the controls and text of an open dialog, menu or list box
 come first.
 Document readiness does not establish that an application has finished loading.

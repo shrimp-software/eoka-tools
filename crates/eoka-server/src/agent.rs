@@ -384,6 +384,30 @@ fn open_layers_first(mut shown: Vec<usize>, nodes: &[Control], limit: usize) -> 
     shown
 }
 
+fn clipped_rows(labels: Vec<Option<String>>) -> Vec<Option<String>> {
+    let count = labels.iter().flatten().count().max(1);
+    let width = (ROW_LABEL_BUDGET / count).clamp(16, 40);
+    labels
+        .into_iter()
+        .map(|label| {
+            label.map(|label| {
+                if label.chars().count() <= width {
+                    return label;
+                }
+                let cut: String = label.chars().take(width - 1).collect();
+                format!("{}…", cut.trim_end())
+            })
+        })
+        .collect()
+}
+
+fn same_control(before: &AgentControl, after: &AgentControl) -> bool {
+    AgentControl {
+        row: after.row.clone(),
+        ..before.clone()
+    } == *after
+}
+
 fn validate_limits(max_controls: usize, timeout_ms: u64) -> Result<()> {
     if !(1..=200).contains(&max_controls) {
         bail!("max_controls must be between 1 and 200");
@@ -504,7 +528,11 @@ impl AgentSession {
             args.max_controls,
         );
         let first = &shown[..shown.len().min(args.max_controls)];
-        let (current, found) = tokio::join!(document_identity(page), capture.backend_ids(first),);
+        let (current, found, rows) = tokio::join!(
+            document_identity(page),
+            capture.backend_ids(first),
+            row_labels(&capture, first),
+        );
         anyhow::ensure!(document == current?, NewDocument);
         let mut backends = vec![None; capture.nodes.len()];
         for (&position, backend) in first.iter().zip(found?) {
@@ -542,6 +570,7 @@ impl AgentSession {
             )
         };
         let mut controls = Vec::new();
+        let mut rows = rows.into_iter();
         for node in shown.iter().map(|&position| &capture.nodes[position]) {
             controls.push(AgentControl {
                 focused: node.focused,
@@ -555,6 +584,7 @@ impl AgentSession {
                     None
                 },
                 target: String::new(),
+                row: rows.next().flatten(),
                 role: node.role.clone(),
                 name: node
                     .name
@@ -720,7 +750,7 @@ impl AgentSession {
                 None if known.contains(&control.target)
                     && take_one(&mut unlisted, (&control.role, &control.name)) => {}
                 None => changes.added.push(control.clone()),
-                Some(previous) if *previous != control => {
+                Some(previous) if !same_control(previous, control) => {
                     changes.changed.push(control.clone());
                 }
                 Some(_) => {}
@@ -818,7 +848,10 @@ impl AgentSession {
                 .collect();
             (view.capture.clone(), wanted)
         };
-        let found = capture.backend_ids(&wanted).await?;
+        let (found, rows) =
+            tokio::join!(capture.backend_ids(&wanted), row_labels(&capture, &wanted));
+        let found = found?;
+        let rows: HashMap<usize, Option<String>> = wanted.iter().copied().zip(rows).collect();
         let mut views = self.views();
         let view = views
             .get_mut(tab)
@@ -848,6 +881,9 @@ impl AgentSession {
                 .entry(pinned.clone())
                 .or_insert_with(|| self.refs.issue());
             control.target = format!("@e{number}");
+            if let Some(row) = rows.get(&position) {
+                control.row.clone_from(row);
+            }
             targets.insert(control.target.clone(), pinned);
         }
         Ok(observation.clone())
@@ -1473,6 +1509,15 @@ fn take_one<'a>(
         .is_some()
 }
 
+async fn row_labels(capture: &Controls, positions: &[usize]) -> Vec<Option<String>> {
+    if positions.is_empty() || positions.len() > MAX_LISTED {
+        return Vec::new();
+    }
+    clipped_rows(capture.row_labels(positions).await.unwrap_or_default())
+}
+
+const ROW_LABEL_BUDGET: usize = 1000;
+const MAX_LISTED: usize = 200;
 const CHANGED_TEXT: usize = 400;
 const MAX_REMOVED_CHECKS: usize = 200;
 const MAX_LABELS: usize = 5000;

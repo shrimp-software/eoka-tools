@@ -365,9 +365,12 @@
         walk(document.body || document.documentElement, base + 1, true);
         return lines.join('\n');
     };
+    const LABELLED = new Set(['button', 'link', 'textbox', 'searchbox', 'combobox', 'listbox', 'checkbox', 'radio',
+        'switch', 'slider', 'spinbutton']);
     const ROW_ROLES = new Set(['row', 'listitem', 'article']);
     const MAX_ROW_LINES = 40;
     const MAX_ROW_TEXT = 1000;
+    const LABEL_LINES = 6;
     const UNREAD = new Set(['script', 'style', 'template', 'noscript', 'select', 'textarea']);
     const linesOf = root => {
         const lines = [];
@@ -392,6 +395,8 @@
         flush();
         return lines;
     };
+    const inProse = (row, name) => (row.innerText || '').split(/[\n\t]+/).map(squash)
+        .some(line => line !== name && line.includes(name));
     const composedParent = el => el.parentElement || el.getRootNode().host || null;
     const looksLikeSiblings = el => {
         const kindOf = node => node.classList[0] || (node.localName.includes('-') ? node.localName : '');
@@ -451,5 +456,32 @@
             return { row: seen.get(found.el), lines: found.lines, has_more: found.others.length > 0 };
         });
     };
-    return Object.assign(Object.create({ elements, controls, scan, snapshot, rowTexts }), report);
+    const counting = values => values.every((value, at) => /^\W*\d+\W*$/.test(value)
+        && (!at || parseInt(value.replace(/\D/g, ''), 10) - parseInt(values[at - 1].replace(/\D/g, ''), 10) === 1));
+    const rowLabels = indexes => {
+        const groups = new Map();
+        for (const index of indexes) {
+            const [role, name, flags] = controls[index];
+            if (!LABELLED.has(role) || flags & 1024 || (name && heldBy(index, document.documentElement) < 2)) continue;
+            const row = rowLines(index);
+            if (!row || (name && role === 'link' && inProse(row.el, name))) continue;
+            const others = row.others.filter(line => line.length > 2);
+            if (!others.length) continue;
+            if (!groups.has(peerKey(index))) groups.set(peerKey(index), []);
+            groups.get(peerKey(index)).push([index, others]);
+        }
+        const labels = new Map();
+        for (const group of groups.values()) {
+            const rows = Array.from(new Map(group.map(([, others]) => [others.join('\n'), others])).values());
+            const tells = at => {
+                const column = rows.map(others => others[at]);
+                return column.every(Boolean) && new Set(column).size === column.length
+                    && !(column.length > 1 && counting(column));
+            };
+            const at = Math.max(Array.from({ length: LABEL_LINES }, (_, line) => line).findIndex(tells), 0);
+            for (const [index, others] of group) labels.set(index, others[at] ?? others[0]);
+        }
+        return indexes.map(index => labels.get(index) ?? null);
+    };
+    return Object.assign(Object.create({ elements, controls, scan, snapshot, rowTexts, rowLabels }), report);
 })()

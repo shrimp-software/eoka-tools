@@ -1438,6 +1438,10 @@ class AgentControl(TypedDict):
     """The "required" field; absent when the server omits it."""
     role: str
     """The "role" field."""
+    row: NotRequired[str | None]
+    """Text of the row or card the control sits in, for controls without a name or with
+    a name others share.
+    """
     target: str
     """The "target" field."""
     validation_message: NotRequired[str | None]

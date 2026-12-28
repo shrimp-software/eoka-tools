@@ -641,6 +641,14 @@ impl Controls {
         .await
     }
 
+    pub async fn row_labels(&self, positions: &[usize]) -> Result<Vec<Option<String>>> {
+        self.per_control(
+            positions,
+            "function (indexes) { return this.rowLabels(indexes); }",
+        )
+        .await
+    }
+
     fn by_source(&self, positions: &[usize]) -> Result<Vec<Vec<(usize, usize)>>> {
         let mut by_source: Vec<Vec<(usize, usize)>> = vec![Vec::new(); self.sources.len()];
         for (slot, &position) in positions.iter().enumerate() {

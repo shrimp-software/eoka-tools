@@ -1396,6 +1396,13 @@ async fn view_of(browser: &Browser, html: &str, args: serde_json::Value) -> Agen
         .unwrap()
 }
 
+fn rows_of(view: &AgentObservation) -> Vec<(&str, Option<&str>)> {
+    view.controls
+        .iter()
+        .map(|control| (control.name.as_str(), control.row.as_deref()))
+        .collect()
+}
+
 #[tokio::test]
 #[ignore = "requires Chrome; agent tool regression"]
 async fn slotted_text_names_a_control_and_a_tree_item_leaves_out_its_children() {
@@ -1412,6 +1419,42 @@ async fn slotted_text_names_a_control_and_a_tree_item_leaves_out_its_children() 
     .await;
     let names: Vec<&str> = view.controls.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, ["Create order", "Fallback", "Europe", "France"]);
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn controls_that_look_alike_say_which_row_they_are_in() {
+    let browser = browser().await;
+    let row = |id: &str, name: &str| {
+        format!("<tr><td>{id}</td><td>{name}</td><td><div class=act><button>Edit</button></div><div class=act><button><svg></svg></button></div></td></tr>")
+    };
+    let view = view_of(
+        &browser,
+        &format!(
+            "<button>New</button><table>{}{}{}</table><div class=card><h3>A very long title that does not fit in the space</h3><button>Buy</button></div><div class=card><h3>Pen</h3><button>Buy</button></div><p>5 points | <a href=/a>hide</a></p><p>6 points | <a href=/b>hide</a></p>",
+            row("1", "Ava"),
+            row("2", "Ben"),
+            row("3", "Cy L")
+        ),
+        serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(
+        rows_of(&view),
+        [
+            ("New", None),
+            ("Edit", Some("Ava")),
+            ("", Some("Ava")),
+            ("Edit", Some("Ben")),
+            ("", Some("Ben")),
+            ("Edit", Some("Cy L")),
+            ("", Some("Cy L")),
+            ("Buy", Some("A very long title that does not fit in…")),
+            ("Buy", Some("Pen")),
+            ("hide", None),
+            ("hide", None),
+        ]
+    );
 }
 
 #[tokio::test]
