@@ -13,6 +13,7 @@ import type { WorkerMessage, WorkerRequest } from './browser-install-worker.js';
 import { sanitizeInstallationDiagnostic } from './browser-install-diagnostics.js';
 import { forgetVerified, verifiedStampPath } from './browser-install-stamp.js';
 import { unchangedSinceVerified } from './browser-install-inventory.js';
+import { partialSize } from './browser-install-partial.js';
 
 interface Owner {
   token: string;
@@ -75,7 +76,7 @@ async function stopWorker(child: ChildProcess): Promise<void> {
   }
 }
 
-async function runWorker(request: WorkerRequest, options: InstallBrowserOptions, signal: AbortSignal, onStarted?: (pid: number) => Promise<void>): Promise<boolean> {
+async function runWorker(request: WorkerRequest, options: InstallBrowserOptions, signal: AbortSignal, onDownloaded: () => void, onStarted?: (pid: number) => Promise<void>): Promise<boolean> {
   signal.throwIfAborted();
   const env = options.env ?? process.env;
   const child = fork(new URL('./browser-install-worker.js', import.meta.url), [], {
@@ -100,6 +101,7 @@ async function runWorker(request: WorkerRequest, options: InstallBrowserOptions,
     child.stderr?.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-8192); });
     child.on('message', (message: WorkerMessage) => {
       if (message.type === 'progress') {
+        onDownloaded();
         try {
           if (options.onProgress) options.onProgress({ downloadedBytes: message.downloadedBytes, totalBytes: message.totalBytes, buildId: request.buildId });
           else if (!diagnosed) {
@@ -166,7 +168,7 @@ async function contenders(lock: string): Promise<Owner[]> {
   return result;
 }
 
-async function acquireLock(lock: string, owner: Owner, signal: AbortSignal): Promise<void> {
+async function acquireLock(lock: string, owner: Owner, signal: AbortSignal, onWaiting: () => Promise<void>): Promise<void> {
   await mkdir(lock, { recursive: true, mode: 0o700 });
   signal.throwIfAborted();
   await writeOwner(lock, owner);
@@ -180,11 +182,13 @@ async function acquireLock(lock: string, owner: Owner, signal: AbortSignal): Pro
     signal.throwIfAborted();
     const waiting = (await contenders(lock)).some(other => other.token !== owner.token && (other.ticket === null || other.ticket < ticket || (other.ticket === ticket && other.token < owner.token)));
     if (!waiting) return;
+    await onWaiting();
     await delay(100, undefined, { signal });
   }
 }
 
 const oldBuildMs = 7 * 24 * 60 * 60 * 1000;
+const defaultNoProgressMs = 5 * 60 * 1000;
 
 async function removeAbandonedStages(cacheDir: string, key: string): Promise<void> {
   const staging = path.join(cacheDir, '.staging');
@@ -192,6 +196,15 @@ async function removeAbandonedStages(cacheDir: string, key: string): Promise<voi
   try { names = await readdir(staging); } catch { return; }
   for (const name of names) {
     if (name.startsWith(`${key}-`) || name.startsWith('trash-')) await rm(path.join(staging, name), { recursive: true, force: true });
+  }
+}
+
+async function removeOldPartials(downloads: string): Promise<void> {
+  for (const name of await readdir(downloads)) {
+    const partial = path.join(downloads, name);
+    try {
+      if (Date.now() - (await lstat(partial)).mtimeMs >= oldBuildMs) await rm(partial, { force: true });
+    } catch { continue; }
   }
 }
 
@@ -212,25 +225,35 @@ async function removeOldBuilds(cacheDir: string, platform: string, key: string):
   }
 }
 
-export function createBrowserInstaller(release: InstallerRelease, check: InstallationCheck = 'full'): (options?: InstallBrowserOptions) => Promise<BrowserInstallation> {
+export function createBrowserInstaller(release: InstallerRelease, check: InstallationCheck = 'full', noProgressMs = defaultNoProgressMs): (options?: InstallBrowserOptions) => Promise<BrowserInstallation> {
   return async (options = {}) => {
     if (!release.pin.sha256 || !/^[a-f0-9]{64}$/.test(release.pin.sha256)) throw new InstallationError('ReleaseNotPrepared', 'The managed Chrome release has no reviewed archive checksum');
     if (!/^[0-9]+(?:\.[0-9]+){3}$/.test(release.buildId)) throw new InstallationError('ReleaseNotPrepared', 'Invalid managed Chrome build identifier');
     if (options.download !== undefined && options.download !== 'auto' && options.download !== 'never') throw new InstallationError('InstallationFailed', 'download must be auto or never');
-    const timeoutMs = options.timeoutMs ?? 300_000;
+    const timeoutMs = options.timeoutMs ?? noProgressMs;
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > maximumTimer) throw new InstallationError('InstallationFailed', `timeoutMs must be a positive finite duration no greater than ${maximumTimer}`);
     const cacheDir = browserCacheDirectory(options);
     const controller = new AbortController();
     const abort = (): void => controller.abort(new InstallationError('InstallationAborted', 'Browser installation was aborted', { cause: options.signal?.reason }));
     options.signal?.addEventListener('abort', abort, { once: true });
     if (options.signal?.aborted) abort();
-    const timer = setTimeout(() => controller.abort(new InstallationError('InstallationTimeout', `Browser installation exceeded ${timeoutMs}ms`)), timeoutMs);
+    const boundsWholeInstall = options.timeoutMs !== undefined;
+    const timer = setTimeout(() => controller.abort(new InstallationError('InstallationTimeout', boundsWholeInstall ? `Browser installation exceeded ${timeoutMs}ms` : `Browser installation made no progress for ${timeoutMs}ms`)), timeoutMs);
     timer.unref();
+    const progressed = (): void => { if (!boundsWholeInstall && !controller.signal.aborted) timer.refresh(); };
     const signal = controller.signal;
     const key = `chrome-${release.platform}-${release.buildId}-${release.pin.sha256}`;
     const root = path.join(cacheDir, key);
     const executablePath = `chrome/${release.pin.platform}-${release.buildId}/${release.pin.executablePath}`;
-    const request: WorkerRequest = { action: 'verify', root, ...release, executablePath, stampPath: verifiedStampPath(cacheDir, key) };
+    const downloads = path.join(cacheDir, '.downloads');
+    const partialPath = path.join(downloads, `${key}.zip`);
+    const request: WorkerRequest = { action: 'verify', root, ...release, executablePath, stampPath: verifiedStampPath(cacheDir, key), partialPath };
+    let othersDownloaded = 0;
+    const watchOtherDownload = async (): Promise<void> => {
+      const size = await partialSize(partialPath);
+      if (size !== othersDownloaded) progressed();
+      othersDownloaded = size;
+    };
     const lock = path.join(cacheDir, '.locks', key);
     const token = randomUUID();
     const stage = path.join(cacheDir, '.staging', `${key}-${token}`);
@@ -241,17 +264,18 @@ export function createBrowserInstaller(release: InstallerRelease, check: Install
       signal.throwIfAborted();
       const unchanged = check === 'changes' && await unchangedSinceVerified(request);
       signal.throwIfAborted();
-      if (unchanged || await runWorker(request, options, signal)) return installation('cache');
+      if (unchanged || await runWorker(request, options, signal, progressed)) return installation('cache');
       signal.throwIfAborted();
       if (options.download === 'never') throw new InstallationError('BrowserNotInstalled', `Pinned Chrome ${release.buildId} is not installed in ${cacheDir}; run installBrowser() with downloads enabled before using offline mode`);
       const lockOwner: Owner = { token, pid: process.pid, host: hostname(), processStart: await processStart(process.pid), workerPid: null, workerStart: null, ticket: null };
       owner = lockOwner;
-      await acquireLock(lock, lockOwner, signal);
-      if (await runWorker(request, options, signal)) return installation('cache');
+      await acquireLock(lock, lockOwner, signal, watchOtherDownload);
+      progressed();
+      if (await runWorker(request, options, signal, progressed)) return installation('cache');
       await removeAbandonedStages(cacheDir, key);
       await mkdir(stage, { recursive: true, mode: 0o700 });
       staged = true;
-      await runWorker({ ...request, action: 'install', root: stage }, options, signal, async pid => {
+      await runWorker({ ...request, action: 'install', root: stage }, options, signal, progressed, async pid => {
         lockOwner.workerPid = pid;
         lockOwner.workerStart = await processStart(pid);
         await writeOwner(lock, lockOwner);
@@ -260,6 +284,7 @@ export function createBrowserInstaller(release: InstallerRelease, check: Install
       await rename(stage, root);
       staged = false;
       await removeOldBuilds(cacheDir, release.platform, key);
+      await removeOldPartials(downloads);
       return installation('download');
     } catch (cause) {
       if (signal.aborted) throw signal.reason;

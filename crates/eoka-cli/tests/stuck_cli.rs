@@ -707,3 +707,30 @@ fn sigterm_answers_every_tab_that_is_still_loading() {
         );
     }
 }
+
+#[test]
+#[ignore = "requires Chrome; suspended daemons are asked at the same time"]
+fn listing_sessions_waits_once_for_all_suspended_daemons() {
+    const ONE_SILENT_DAEMON: Duration = Duration::from_millis(6500);
+    let suspended: Vec<Session> = (0..4)
+        .map(|_| {
+            let session = session("stuck-suspended");
+            session.run(&["open", "about:blank"]);
+            session
+        })
+        .collect();
+    let pids: Vec<String> = suspended.iter().map(daemon_pid).collect();
+    for pid in &pids {
+        assert!(signal(pid, "-STOP"));
+    }
+    let (_, response, elapsed) = suspended[0].output(&["sessions"]);
+    for pid in &pids {
+        assert!(signal(pid, "-CONT"));
+    }
+    let listed = response["data"]["sessions"].as_array().unwrap();
+    for session in &suspended {
+        let row = listed.iter().find(|row| row["session"] == session.name);
+        assert_eq!(row.unwrap()["running"], true, "{response}");
+    }
+    assert!(elapsed < ONE_SILENT_DAEMON * 3, "{elapsed:?}");
+}

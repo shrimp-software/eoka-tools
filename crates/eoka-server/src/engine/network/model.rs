@@ -408,6 +408,12 @@ pub(super) enum Applied {
     },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Setup {
+    settings: u64,
+    changes: u64,
+}
+
 #[derive(Default)]
 pub struct NetworkStore {
     pub(super) active: bool,
@@ -416,6 +422,8 @@ pub struct NetworkStore {
     pub(super) target_id: Option<String>,
     pub(super) recorded: HashMap<String, String>,
     pub(super) configured: HashMap<String, u64>,
+    pub(super) unanswered: HashMap<String, Setup>,
+    pub(super) settings: u64,
     pub(super) config: NetworkConfig,
     pub(super) entries: BTreeMap<u64, NetworkEntry>,
     pub(super) in_flight: HashMap<(String, String), u64>,
@@ -444,10 +452,45 @@ impl NetworkStore {
         }
     }
 
+    pub(super) fn change_settings(&mut self) {
+        self.settings += 1;
+        self.configured.clear();
+    }
+
+    pub(super) fn begin_setup(
+        &mut self,
+        session_id: &str,
+        target_id: String,
+        changes: u64,
+    ) -> Option<(Setup, NetworkConfig)> {
+        let setup = Setup {
+            settings: self.settings,
+            changes,
+        };
+        if !self.active
+            || self.configured.get(session_id) == Some(&changes)
+            || self.unanswered.get(session_id) == Some(&setup)
+        {
+            return None;
+        }
+        self.configured.remove(session_id);
+        self.recorded.insert(session_id.to_owned(), target_id);
+        Some((setup, self.config.clone()))
+    }
+
+    pub(super) fn finish_setup(&mut self, session_id: String, setup: Setup, accepted: bool) {
+        if self.unanswered.get(&session_id) == Some(&setup) {
+            self.unanswered.remove(&session_id);
+        }
+        if accepted && self.settings == setup.settings {
+            self.configured.insert(session_id, setup.changes);
+        }
+    }
+
     pub(super) fn stop(&mut self) {
         self.active = false;
         self.recorded.clear();
-        self.configured.clear();
+        self.change_settings();
         self.session_id = None;
         self.target_id = None;
     }
@@ -460,6 +503,8 @@ impl NetworkStore {
             target_id: self.target_id.take(),
             recorded: std::mem::take(&mut self.recorded),
             configured: std::mem::take(&mut self.configured),
+            unanswered: std::mem::take(&mut self.unanswered),
+            settings: self.settings,
             config: self.config.clone(),
             started_at: self.started_at,
             ..Self::default()

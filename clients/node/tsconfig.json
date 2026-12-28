@@ -9,7 +9,8 @@
     "resolveJsonModule": true,
     "noEmit": true,
     "skipLibCheck": false,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": { "proxy-agent": ["./src/proxy-agent.d.ts"] }
   },
   "include": ["src/**/*.ts", "fixtures/valid/**/*.ts"]
 }

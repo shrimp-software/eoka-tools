@@ -57,7 +57,7 @@ pub async fn solve_turnstile(
                     });
                 }
                 Ok(_) => {}
-                Err(error) if replaced_document(&error) => {}
+                Err(error) if error.is_retryable() || replaced_document(&error) => {}
                 Err(error) => return Err(error.into()),
             },
         }

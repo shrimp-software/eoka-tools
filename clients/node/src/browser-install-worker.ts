@@ -1,11 +1,14 @@
 import { spawn } from 'node:child_process';
 import { Browser, install, getDownloadUrl, type BrowserPlatform } from '@puppeteer/browsers';
+import { mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
+import { downloadArchive } from './browser-install-download.js';
 import { createMarker, verifyInstallation, type InstallationTarget } from './browser-install-inventory.js';
 import { sanitizeInstallationDiagnostic } from './browser-install-diagnostics.js';
 
 export interface WorkerRequest extends InstallationTarget {
   action: 'verify' | 'install';
+  partialPath: string;
 }
 export type WorkerMessage = { type: 'result'; verified: boolean } | { type: 'progress'; downloadedBytes: number; totalBytes: number } | { type: 'error'; code: string; message: string };
 
@@ -28,6 +31,17 @@ process.once('message', async (request: WorkerRequest) => {
       const url = new URL(request.pin.url);
       const baseUrl = new URL('../../', url).href.replace(/\/$/, '');
       if (getDownloadUrl(Browser.CHROME, platform, request.buildId, baseUrl).href !== url.href) throw new Error('Pinned URL does not match the Chrome distribution');
+      await downloadArchive({
+        url,
+        partialPath: request.partialPath,
+        sha256: request.pin.sha256!,
+        onProgress: (downloadedBytes, totalBytes) => {
+          process.send?.({ type: 'progress', downloadedBytes, totalBytes } satisfies WorkerMessage);
+        },
+      });
+      const archives = path.join(request.root, Browser.CHROME);
+      await mkdir(archives, { recursive: true });
+      await rename(request.partialPath, path.join(archives, `${request.buildId}-${path.posix.basename(url.pathname)}`));
       const browser = await install({
         browser: Browser.CHROME,
         buildId: request.buildId,
@@ -36,9 +50,6 @@ process.once('message', async (request: WorkerRequest) => {
         baseUrl,
         expectedHash: request.pin.sha256!,
         installDeps: false,
-        downloadProgressCallback: (downloadedBytes, totalBytes) => {
-          process.send?.({ type: 'progress', downloadedBytes, totalBytes } satisfies WorkerMessage);
-        },
       });
       if (path.relative(request.root, browser.executablePath).replaceAll(path.sep, '/') !== request.executablePath) throw new Error('Installer returned an unexpected executable path');
       await createMarker(request.root, request.buildId, request.platform, request.pin, request.executablePath);

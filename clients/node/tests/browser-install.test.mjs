@@ -9,6 +9,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { browserCacheDirectory, createBrowserInstaller } from '../dist/browser-install-engine.js';
 import { installBrowser } from '../dist/browser-install.js';
+import { downloadArchive } from '../dist/browser-install-download.js';
 import { sanitizeInstallationDiagnostic } from '../dist/browser-install-diagnostics.js';
 import { chromeArchive } from './fixtures/browser-install-archive.mjs';
 import { assertNoOwnedInstallState, localChromeRelease, pinnedBuildId as buildId, readJsonLines } from './fixtures/release-support.mjs';
@@ -523,4 +524,162 @@ test('concurrent first launches all pass and leave one record', { skip: !support
   for (const result of await Promise.all(Array.from({ length: 6 }, () => f.launch()))) assert.equal(result.code, undefined);
   assert.deepEqual(await readdir(path.dirname(f.stamp)), [path.basename(f.stamp)]);
   assert.deepEqual(await f.launch(), unread);
+});
+
+const archive = Buffer.alloc(1024 * 1024, 'chrome archive ');
+const archiveSha256 = createHash('sha256').update(archive).digest('hex');
+const cut = archive.length / 4;
+
+async function download(t, replies, { partial, idleMs = 30_000, sha256 = archiveSha256 } = {}) {
+  const directory = await mkdtemp(path.join(tmpdir(), 'eoka-download-'));
+  const offsets = [];
+  const server = createServer((request, response) => {
+    let offset = Number(/^bytes=(\d+)-$/.exec(request.headers.range ?? '')?.[1] ?? 0);
+    offsets.push(offset);
+    const reply = { body: archive, ...(replies.length > 1 ? replies.shift() : replies[0]) };
+    if (reply.location) return response.writeHead(302, { Location: reply.location }).end();
+    if (reply.status) return response.writeHead(reply.status).end();
+    if (reply.ignoresRange) offset = 0;
+    if (offset >= reply.body.length) return response.writeHead(416).end();
+    response.writeHead(offset ? 206 : 200, { 'Content-Length': reply.body.length - offset, ...(offset ? { 'Content-Range': `bytes ${offset}-${reply.body.length - 1}/${reply.body.length}` } : {}) });
+    if (reply.cutAfter === undefined) return response.end(reply.body.subarray(offset));
+    response.flushHeaders();
+    response.write(reply.body.subarray(offset, offset + reply.cutAfter), () => { if (!reply.stall) response.socket.end(); });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+  const partialPath = path.join(directory, 'downloads', 'chrome.zip');
+  if (partial) {
+    await mkdir(path.dirname(partialPath));
+    await writeFile(partialPath, partial);
+  }
+  const progress = [];
+  let error;
+  try {
+    await downloadArchive({ url: new URL(`http://127.0.0.1:${server.address().port}/chrome.zip`), partialPath, sha256, idleMs, firstRetryMs: 1, onProgress: (bytes, total) => progress.push([bytes, total]) });
+  } catch (cause) { error = cause; }
+  const file = await readFile(partialPath).catch(() => undefined);
+  return { offsets, error, progress, complete: file?.equals(archive) ?? false, kept: file?.length ?? 0 };
+}
+
+const mayStillBeBuffered = 128 * 1024;
+
+function assertOffsets(actual, expected) {
+  const message = `${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`;
+  assert.equal(actual.length, expected.length, message);
+  let lost = 0;
+  for (const [index, offset] of expected.entries()) {
+    if (offset > 0) lost += mayStillBeBuffered;
+    assert.ok(offset === 0 ? actual[index] === 0 : actual[index] > Math.max(0, offset - lost) && actual[index] <= offset, message);
+  }
+}
+
+const recovered = {
+  'a cut connection resumes': { replies: [{ cutAfter: cut }, { cutAfter: cut }, {}], offsets: [0, cut, 2 * cut] },
+  'a stalled connection is dropped and resumed': { replies: [{ cutAfter: cut, stall: true }, {}], options: { idleMs: 1000 }, offsets: [0, cut] },
+  'a server that ignores Range starts over': { replies: [{ cutAfter: cut }, { ignoresRange: true }], offsets: [0, cut] },
+  'a file that changed is downloaded whole': { replies: [{ body: Buffer.alloc(archive.length), cutAfter: cut }, {}], offsets: [0, cut, 0] },
+  'a busy server is asked again': { replies: [{ status: 503 }, {}], offsets: [0, 0] },
+  'a redirect is followed': { replies: [{ location: '/moved.zip' }, {}], offsets: [0, 0] },
+  'an earlier install left half the archive': { replies: [{}], options: { partial: archive.subarray(0, cut) }, offsets: [cut] },
+  'an earlier install left the whole archive': { replies: [{}], options: { partial: archive }, offsets: [archive.length] },
+  'an earlier install left other bytes': { replies: [{}], options: { partial: Buffer.alloc(cut) }, offsets: [cut, 0] },
+};
+for (const [name, { replies, options, offsets }] of Object.entries(recovered)) {
+  test(`archive download: ${name}`, async t => {
+    const result = await download(t, replies, options);
+    assert.equal(result.error, undefined);
+    assert.ok(result.complete);
+    assertOffsets(result.offsets, offsets);
+    for (const [bytes, total] of result.progress) assert.ok(bytes <= total);
+  });
+}
+
+test('archive download: progress continues from the bytes already kept', async t => {
+  const { progress } = await download(t, [{}], { partial: archive.subarray(0, cut) });
+  assert.ok(progress[0][0] > cut);
+  assert.deepEqual(progress.at(-1), [archive.length, archive.length]);
+});
+
+const refused = {
+  'wrong bytes': { replies: [{ body: Buffer.alloc(cut) }], offsets: [0], code: 'IntegrityMismatch', kept: 0 },
+  'wrong ranges, then wrong bytes': { replies: [{ cutAfter: cut }, { body: Buffer.alloc(archive.length) }], offsets: [0, cut, 0], code: 'IntegrityMismatch', kept: 0 },
+  'a missing archive': { replies: [{ status: 404 }], offsets: [0], code: 'InstallationFailed', kept: 0 },
+  'no further progress': { replies: [{ cutAfter: cut }, { cutAfter: 0 }], offsets: [0, cut, cut, cut], code: 'InstallationFailed', kept: cut },
+  'a server that never answers': { replies: [{ cutAfter: 0, stall: true }], options: { idleMs: 500 }, offsets: [0], code: 'InstallationFailed', kept: 0 },
+};
+for (const [name, { replies, options, offsets, code, kept }] of Object.entries(refused)) {
+  test(`archive download gives up: ${name}`, async t => {
+    const result = await download(t, replies, options);
+    assert.equal(result.error?.code, code);
+    assertOffsets(result.offsets, offsets);
+    assertOffsets([result.kept], [kept]);
+  });
+}
+
+async function slowFixture(t, { pauseMs }) {
+  const f = await fixture(t);
+  const { archive: whole } = chromeArchive();
+  const step = Math.ceil(whole.length / 10);
+  const offsets = [];
+  const server = createServer(async (request, response) => {
+    const offset = Number(/^bytes=(\d+)-$/.exec(request.headers.range ?? '')?.[1] ?? 0);
+    offsets.push(offset);
+    response.writeHead(offset ? 206 : 200, { 'Content-Length': whole.length - offset, ...(offset ? { 'Content-Range': `bytes ${offset}-${whole.length - 1}/${whole.length}` } : {}) });
+    for (let at = offset; at < whole.length; at += step) {
+      response.write(whole.subarray(at, at + step));
+      await delay(server.pauseMs, undefined, { ref: false });
+    }
+    response.end();
+  });
+  server.pauseMs = pauseMs;
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
+  f.release.pin.url = f.release.pin.url.replace(/:\d+\//, `:${server.address().port}/`);
+  return { cacheDir: f.cacheDir, release: f.release, offsets, server };
+}
+
+test('an interrupted install is finished by the next one', { skip: !supported }, async t => {
+  const f = await slowFixture(t, { pauseMs: 60_000 });
+  const install = createBrowserInstaller(f.release);
+  const controller = new AbortController();
+  await assert.rejects(install({ browserCacheDir: f.cacheDir, signal: controller.signal, onProgress: () => setTimeout(() => controller.abort(), 500) }), { code: 'InstallationAborted' });
+  await assertUnpublished(f.cacheDir);
+  f.server.pauseMs = 0;
+  assert.equal((await install({ browserCacheDir: f.cacheDir })).source, 'download');
+  assert.equal(f.offsets.length, 2);
+  assert.ok(f.offsets[1] > 0);
+  assert.deepEqual(await readdir(path.join(f.cacheDir, '.downloads')), []);
+});
+
+test('a slow download may outlast the no-progress limit, for the installer and for those waiting', { skip: !supported }, async t => {
+  const f = await slowFixture(t, { pauseMs: 700 });
+  const install = createBrowserInstaller(f.release, 'full', 5000);
+  const started = performance.now();
+  const results = await Promise.all([1, 2].map(() => install({ browserCacheDir: f.cacheDir })));
+  assert.ok(performance.now() - started > 5000);
+  assert.deepEqual(results.map(result => result.source).sort(), ['cache', 'download']);
+  assert.deepEqual(f.offsets, [0]);
+});
+
+test('a download without progress ends at the limit and timeoutMs still bounds the whole install', { skip: !supported }, async t => {
+  const stalled = await slowFixture(t, { pauseMs: 60_000 });
+  await assert.rejects(createBrowserInstaller(stalled.release, 'full', 3000)({ browserCacheDir: stalled.cacheDir }), { code: 'InstallationTimeout', message: /made no progress for 3000ms/ });
+  const slow = await slowFixture(t, { pauseMs: 700 });
+  await assert.rejects(createBrowserInstaller(slow.release)({ browserCacheDir: slow.cacheDir, timeoutMs: 3000 }), { code: 'InstallationTimeout', message: /exceeded 3000ms/ });
+});
+
+test('partial downloads left for a week are removed', { skip: !supported }, async t => {
+  const f = await fixture(t);
+  const downloads = path.join(f.cacheDir, '.downloads');
+  await mkdir(downloads);
+  for (const name of ['old.zip', 'recent.zip']) await writeFile(path.join(downloads, name), 'partial');
+  const weekAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+  await utimes(path.join(downloads, 'old.zip'), weekAgo, weekAgo);
+  await f.install({ browserCacheDir: f.cacheDir });
+  assert.deepEqual(await readdir(downloads), ['recent.zip']);
 });
