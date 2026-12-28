@@ -5,9 +5,11 @@ use eoka_protocol::{operation_by_cmd, Request, TabNewArgs};
 use tokio::sync::{oneshot, watch, Notify, OwnedSemaphorePermit, Semaphore};
 
 use crate::engine::another_call_may_satisfy;
-use crate::runtime::lanes::{only_reads, Lane, Lanes};
-use crate::runtime::{runs_beside_waits, Turn};
+use crate::runtime::lanes::{only_reads, Lane, Lanes, Overtakes};
+use crate::runtime::{called_function, runs_beside_waits, Turn};
 use crate::sync::lock;
+
+mod page_free;
 
 const MAX_APART: usize = 32;
 
@@ -24,7 +26,7 @@ pub fn tab_loads_at_once() -> usize {
 pub struct Admission {
     lane: Lane,
     apart: bool,
-    beside_waits: bool,
+    overtakes: Overtakes,
 }
 
 fn acts_or_waits(request: &Request) -> bool {
@@ -40,7 +42,7 @@ impl Admission {
         Self {
             lane: Lane::Barrier,
             apart: false,
-            beside_waits: false,
+            overtakes: Overtakes::Nothing,
         }
     }
 
@@ -48,7 +50,7 @@ impl Admission {
         Self {
             lane: Lane::TabLoad(crate::url_policy::cookie_site(url)),
             apart: false,
-            beside_waits: false,
+            overtakes: Overtakes::Nothing,
         }
     }
 
@@ -56,7 +58,7 @@ impl Admission {
         Self {
             lane: Lane::Independent,
             apart: false,
-            beside_waits: false,
+            overtakes: Overtakes::Nothing,
         }
     }
 
@@ -72,6 +74,19 @@ impl Admission {
         };
         if let Request::TabNew(TabNewArgs { url: Some(url), .. }) = request {
             return Self::loading_tab(url);
+        }
+        let called = match request {
+            Request::Eval(args) if page_free::only_fetches_and_computes(args) => {
+                called_function(&request.args_json())
+            }
+            _ => None,
+        };
+        if let (Some(function), Some(tab)) = (called, tab) {
+            return Self {
+                lane: Lane::PageScript(tab.to_owned(), function),
+                apart: true,
+                overtakes: Overtakes::Nothing,
+            };
         }
         let (lane, apart) = match request {
             Request::Fetch(_) if only_reads(http_method) => (on_tab(), true),
@@ -136,7 +151,11 @@ impl Admission {
             _ => (Lane::Barrier, false),
         };
         Self {
-            beside_waits: lane != Lane::Barrier && acts_or_waits(request),
+            overtakes: match request {
+                Request::DialogAccept(_) | Request::DialogDismiss => Overtakes::ItsPage,
+                _ if lane != Lane::Barrier && acts_or_waits(request) => Overtakes::Waits,
+                _ => Overtakes::Nothing,
+            },
             lane,
             apart,
         }
@@ -163,7 +182,6 @@ struct Running {
     wanted: Arc<Notify>,
 }
 
-#[derive(Default)]
 struct Queue {
     lanes: Lanes<Waiting>,
     running: Vec<Running>,
@@ -230,7 +248,10 @@ impl Default for SessionLanes {
     fn default() -> Self {
         Self {
             shared: Arc::new(Shared {
-                queue: Default::default(),
+                queue: Mutex::new(Queue {
+                    lanes: Lanes::with_scripts_holding_every_page(),
+                    running: Vec::new(),
+                }),
                 apart: Arc::new(Semaphore::new(MAX_APART)),
                 stopping: watch::channel(false).0,
             }),
@@ -247,14 +268,10 @@ impl SessionLanes {
             name: name.to_owned(),
             start,
         };
-        {
-            let lanes = &mut self.shared.queue().lanes;
-            if admission.beside_waits {
-                lanes.admit_beside_waits(lane, None, waiting);
-            } else {
-                lanes.admit(lane, None, waiting);
-            }
-        }
+        self.shared
+            .queue()
+            .lanes
+            .admit_past(admission.overtakes, lane, None, waiting);
         self.shared.advance();
         Place {
             started,
@@ -272,7 +289,7 @@ impl SessionLanes {
                 delayed.is_none_or(|call| {
                     queue
                         .lanes
-                        .delays(running.ticket, &call.lane, call.beside_waits)
+                        .delays(running.ticket, &call.lane, call.overtakes)
                 })
             })
             .min_by_key(|running| running.since)

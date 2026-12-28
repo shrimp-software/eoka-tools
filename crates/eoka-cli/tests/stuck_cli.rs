@@ -440,6 +440,31 @@ fn a_tack_program_waits_and_acts_together() {
 }
 
 #[test]
+#[ignore = "requires Chrome; a tack program's scripts that only fetch overlap and none is refused"]
+fn a_tack_program_runs_scripts_that_only_fetch_together() {
+    let site = Site::start(|path| {
+        if path.starts_with("/fetch") {
+            std::thread::sleep(Duration::from_millis(1500));
+        }
+        Reply::html(HOME)
+    });
+    let session = session("stuck-scripts");
+    session.run(&["open", &site.url("/")]);
+    let program = "const eoka = tools.eoka;
+        const code = 'async path => { await fetch(path); return path; }';
+        const answers = await Promise.all(Array.from({length: 5}, (_, k) =>
+            eoka.eval({code, function: true, arguments: ['/fetch?' + k]})));
+        return answers.map((answer, k) => answer.ok ? answer.data === '/fetch?' + k : answer.error);";
+    let answers = session.run(&["tack", "--all-tools", "--raw-json", program]);
+    assert_eq!(
+        answers["result"],
+        serde_json::json!(vec![true; 5]),
+        "{answers}"
+    );
+    assert!(session.run(&["status"])["busy"].is_null());
+}
+
+#[test]
 #[ignore = "requires Chrome; fetches overlap and none is refused"]
 fn parallel_fetches_wait_for_their_server_and_not_for_each_other() {
     let site = Site::start(|path| {

@@ -119,8 +119,8 @@ pub(crate) fn only_reads(http_method: Option<&str>) -> bool {
     })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Overtakes {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Overtakes {
     Nothing,
     Waits,
     ItsPage,
@@ -146,6 +146,7 @@ pub(crate) struct Lanes<T> {
     waiting: VecDeque<Waiting<T>>,
     running: Vec<Running>,
     next_ticket: u64,
+    scripts_hold_every_page: bool,
 }
 
 impl<T> Default for Lanes<T> {
@@ -154,21 +155,50 @@ impl<T> Default for Lanes<T> {
             waiting: VecDeque::new(),
             running: Vec::new(),
             next_ticket: 0,
+            scripts_hold_every_page: false,
         }
     }
 }
 
 impl<T> Lanes<T> {
+    pub(crate) fn with_scripts_holding_every_page() -> Self {
+        Self {
+            scripts_hold_every_page: true,
+            ..Self::default()
+        }
+    }
+
+    fn follows_another_script(&self, index: usize) -> bool {
+        let entry = &self.waiting[index];
+        let running = self.running.iter().map(|entry| &entry.once_left);
+        let ahead = self.waiting.iter().take(index).map(|entry| &entry.lane);
+        self.scripts_hold_every_page
+            && entry.overtakes != Overtakes::ItsPage
+            && running
+                .chain(ahead)
+                .any(|lane| matches!(lane, Lane::PageScript(..)) && *lane != entry.lane)
+    }
+
     pub(crate) fn admit(&mut self, lane: Lane, operation: Option<String>, item: T) {
-        self.enqueue(lane, operation, None, Overtakes::Nothing, item);
+        self.admit_past(Overtakes::Nothing, lane, operation, item);
+    }
+
+    pub(crate) fn admit_past(
+        &mut self,
+        overtakes: Overtakes,
+        lane: Lane,
+        operation: Option<String>,
+        item: T,
+    ) {
+        self.enqueue(lane, operation, None, overtakes, item);
     }
 
     pub(crate) fn admit_beside_waits(&mut self, lane: Lane, operation: Option<String>, item: T) {
-        self.enqueue(lane, operation, None, Overtakes::Waits, item);
+        self.admit_past(Overtakes::Waits, lane, operation, item);
     }
 
     pub(crate) fn admit_overtaking(&mut self, lane: Lane, operation: Option<String>, item: T) {
-        self.enqueue(lane, operation, None, Overtakes::ItsPage, item);
+        self.admit_past(Overtakes::ItsPage, lane, operation, item);
     }
 
     pub(crate) fn admit_after_operation(&mut self, operation: Option<String>, item: T) {
@@ -246,7 +276,9 @@ impl<T> Lanes<T> {
                         entry.lane.free_of(&occupied) && !entry.lane.waited_on(&occupied)
                     }
                 };
-                unhindered && !entry.after.is_some_and(|ticket| self.outstanding(ticket))
+                unhindered
+                    && !self.follows_another_script(index)
+                    && !entry.after.is_some_and(|ticket| self.outstanding(ticket))
             };
             if !startable {
                 if barrier {
@@ -298,13 +330,19 @@ impl<T> Lanes<T> {
             .map(|running| running.ticket)
     }
 
-    pub(crate) fn delays(&self, ticket: u64, lane: &Lane, beside_waits: bool) -> bool {
+    pub(crate) fn delays(&self, ticket: u64, lane: &Lane, overtakes: Overtakes) -> bool {
         self.running
             .iter()
             .find(|entry| entry.ticket == ticket)
             .is_some_and(|entry| {
-                entry.lane.delays(lane)
-                    && !(beside_waits && matches!(entry.lane, Lane::PageWait(_)))
+                let holds_every_page =
+                    self.scripts_hold_every_page && matches!(entry.once_left, Lane::PageScript(..));
+                let passes = match overtakes {
+                    Overtakes::Nothing => false,
+                    Overtakes::Waits => matches!(entry.lane, Lane::PageWait(_)),
+                    Overtakes::ItsPage => true,
+                };
+                (holds_every_page || entry.lane.delays(lane)) && !passes
             })
     }
 

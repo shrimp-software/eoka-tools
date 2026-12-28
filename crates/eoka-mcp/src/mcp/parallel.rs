@@ -490,6 +490,101 @@ async fn a_wait_stays_on_its_tab_and_ends_with_a_dialog_or_a_lost_browser() {
     done(&client, "close", json!({})).await;
 }
 
+fn called(function: &str, argument: &Value) -> (&'static str, Value) {
+    (
+        "eval",
+        json!({"function": true, "code": function, "arguments": [argument]}),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; scripts that only fetch run together and everything else waits for them"]
+async fn scripts_that_only_fetch_overlap_and_the_next_call_waits_for_all_of_them() {
+    let site = Site::start().await;
+    let client = Client::connect(EokaServer::listing(false)).await;
+    done(&client, "navigate", json!({"url": site.url("/first")})).await;
+    let first = current_tab(&client).await;
+    done(&client, "new_tab", json!({"url": site.url("/second")})).await;
+    let second = current_tab(&client).await;
+    let on = |tab: &str| ("switch_tab", json!({"tab_id": tab}));
+    let evaluated = |(ok, reply): &(bool, String)| {
+        assert!(*ok, "{reply}");
+        serde_json::from_str::<Value>(reply).unwrap()["data"].clone()
+    };
+
+    let gate = "async url => (await fetch(url)).status";
+    let calls: Vec<_> = (0..TOGETHER)
+        .map(|k| called(gate, &json!(site.url(&format!("/gate?{k}")))))
+        .collect();
+    for reply in together(&client, &calls).await {
+        assert_eq!(evaluated(&reply), 200);
+    }
+    assert_eq!(site.alone.load(Ordering::SeqCst), 0, "a script ran alone");
+
+    let slow = "async url => { await fetch(url); return Date.now(); }";
+    let now = ("eval", json!({"code": "() => Date.now()"}));
+    for next in [
+        now.clone(),
+        called("(url) => Date.now()", &json!("")),
+        ("page_text", json!({})),
+    ] {
+        let mut calls = vec![on(&first)];
+        calls.extend((0..4).map(|_| called(slow, &json!(site.url("/slow")))));
+        calls.push(on(&second));
+        calls.push(next.clone());
+        calls.push(now.clone());
+        let replies = together(&client, &calls).await;
+        let ended = replies[1..5]
+            .iter()
+            .map(|reply| evaluated(reply).as_i64().unwrap())
+            .max()
+            .unwrap();
+        let begun = &replies[if next.0 == "eval" { 6 } else { 7 }];
+        let begun = evaluated(begun).as_i64().unwrap();
+        assert!(
+            begun + 20 >= ended,
+            "{next:?} ran {} ms early",
+            ended - begun
+        );
+    }
+    done(&client, "close", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Chrome; scripts that touch the page keep one at a time"]
+async fn scripts_that_change_the_page_after_an_await_never_mix() {
+    let site = Site::start().await;
+    let client = Client::connect(EokaServer::listing(false)).await;
+    done(&client, "navigate", json!({"url": site.url("/first")})).await;
+    let opens_and_reads = "async n => {
+        await new Promise(done => setTimeout(done, 10 * (4 - n)));
+        document.querySelector('#log').textContent = n;
+        await new Promise(done => setTimeout(done, 40));
+        return Number(document.querySelector('#log').textContent);
+    }";
+    let counts = "async n => {
+        const before = globalThis.total ?? 0;
+        await new Promise(done => setTimeout(done, 10));
+        return globalThis.total = before + n;
+    }";
+    let calls: Vec<_> = (0..4).map(|n| called(opens_and_reads, &json!(n))).collect();
+    for (n, (ok, reply)) in together(&client, &calls).await.iter().enumerate() {
+        assert!(
+            *ok && reply.contains(&format!("\"data\":{n}}}")),
+            "{n}: {reply}"
+        );
+    }
+    let calls = vec![called(counts, &json!(1)); 4];
+    for (n, (ok, reply)) in together(&client, &calls).await.iter().enumerate() {
+        let total = n + 1;
+        assert!(
+            *ok && reply.contains(&format!("\"data\":{total}}}")),
+            "{total}: {reply}"
+        );
+    }
+    done(&client, "close", json!({})).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires Chrome; close waits for the calls sent before it"]
 async fn close_sent_behind_running_calls_waits_for_them() {

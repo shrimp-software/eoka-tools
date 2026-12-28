@@ -120,6 +120,10 @@ pub struct Apart {
 
 impl Apart {
     pub async fn answer(self, pass: &crate::session_lanes::Pass) -> Answer {
+        if matches!(self.request, Request::Eval(_)) {
+            pass.turn().leave();
+            return self.scope.handle(self.request, Prepared::Nothing).await;
+        }
         let Request::NetworkWait(args) = self.request else {
             let scope = self.scope.taking(pass.turn());
             return scope.handle(self.request, Prepared::Nothing).await;
