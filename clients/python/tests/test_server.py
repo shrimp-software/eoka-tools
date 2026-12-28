@@ -1,16 +1,13 @@
 from __future__ import annotations
 
 import hashlib
-import io
 import os
 import time
-import urllib.request
 from pathlib import Path
-from typing import Any
 
 import pytest
 
-from eoka import Code, EokaError, __version__, _server
+from eoka import Code, EokaError, __version__, _download, _server
 
 
 @pytest.mark.parametrize(
@@ -39,13 +36,13 @@ class Release:
         digest = hashlib.sha256(listed if listed is not None else binary).hexdigest()
         self.sums = f"{digest}  {self.asset}\n".encode()
         self.fetched: list[str] = []
-        monkeypatch.setattr(urllib.request, "urlopen", self.urlopen)
 
-    def urlopen(self, request: urllib.request.Request, timeout: float) -> Any:
-        url = request.full_url
-        self.fetched.append(url)
-        assert url.startswith(f"{_server.RELEASE_BASE_URL}/v{__version__}/")
-        return io.BytesIO(self.sums if url.endswith("SHA256SUMS") else self.binary)
+        def receive(body: _download._Body, url: str) -> None:
+            self.fetched.append(url)
+            assert url.startswith(f"{_server.RELEASE_BASE_URL}/v{__version__}/")
+            body.data += self.sums if url.endswith("SHA256SUMS") else self.binary
+
+        monkeypatch.setattr(_download._Body, "receive", receive)
 
 
 @pytest.fixture
@@ -72,7 +69,7 @@ def test_a_checksum_mismatch_installs_nothing(cache: Path, monkeypatch: pytest.M
         _server.ensure_server_binary()
     assert caught.value.code == Code.LAUNCH_FAILED
     assert "checksum mismatch" in str(caught.value)
-    assert not (cache / "eoka").exists() or not any((cache / "eoka").iterdir())
+    assert sorted(path.suffix for path in (cache / "eoka").iterdir()) == [".failed", ".lock"]
 
 
 def test_an_embedded_checksum_wins_over_the_release_list(cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:

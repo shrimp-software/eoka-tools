@@ -96,6 +96,8 @@ sidecar protocol **4.0**. The client locates the binary in this order:
    and windows/amd64. The binary is cached under `os.UserCacheDir()/eoka/` and
    verified against the release's published SHA-256 checksums before installation
    (owner-only, at most 512 MiB, written through a unique temporary file).
+   Processes that start together share one download, and a dropped connection
+   resumes where it stopped.
    Cached versions no launch has used for a week are removed.
    Every later launch hashes the cached binary again and downloads it afresh
    when it no longer matches, and a downloaded server must report the pinned

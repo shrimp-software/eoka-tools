@@ -1350,7 +1350,8 @@ mod tests {
         let mailbox = SharedMailbox::holding([(1, 60)]);
         let mut client = client_of(&mailbox);
         let criteria = SearchCriteria::new().since_minutes(10);
-        let first = client.wait_for_message(&criteria, &quick_wait());
+        let single_poll = WaitOptions::new(Duration::from_secs(2), Duration::from_secs(2));
+        let first = client.wait_for_message(&criteria, &single_poll);
         assert!(matches!(first, Err(Error::Timeout)));
         mailbox.lock().unwrap().minutes_old.insert(1, 0);
         client.mark().unwrap();
