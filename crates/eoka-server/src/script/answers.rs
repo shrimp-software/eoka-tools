@@ -43,10 +43,12 @@ enum Load {
 struct Open {
     address: String,
     loader: String,
+    frame: String,
     started: Instant,
     heard: Option<Instant>,
     document: Option<Load>,
     awaited: bool,
+    renewed: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -66,6 +68,7 @@ struct Ledger {
     lasting: HashSet<String>,
     unread: HashSet<String>,
     renewable: Vec<(String, Instant)>,
+    saw_load: bool,
     in_a_row: HashMap<String, usize>,
 }
 
@@ -109,6 +112,7 @@ impl Ledger {
             lasting: HashSet::new(),
             unread: HashSet::new(),
             renewable: Vec::new(),
+            saw_load: false,
             in_a_row: HashMap::new(),
         }
     }
@@ -142,6 +146,18 @@ impl Ledger {
             request.awaited = false;
             self.react(now);
         }
+    }
+
+    fn await_all_open(&mut self, now: Instant) -> (bool, bool) {
+        self.replaced = false;
+        self.reacting_until = Some(now);
+        for request in self.open.values_mut() {
+            let watched = request.frame == self.top || self.frame.as_ref() == Some(&request.frame);
+            request.awaited =
+                watched && !request.renewed && !self.lasting.contains(&request.address);
+        }
+        let open = self.open.values().any(|request| request.awaited);
+        (self.saw_load, open)
     }
 
     fn requested(&mut self, params: &Value, now: Instant) {
@@ -180,10 +196,12 @@ impl Ledger {
             Open {
                 address,
                 loader: text(params, "loaderId").unwrap_or_default().to_owned(),
+                frame: frame.to_owned(),
                 started: now,
                 heard: None,
                 document,
                 awaited,
+                renewed,
             },
         );
     }
@@ -210,6 +228,7 @@ impl Ledger {
         if text(frame, "id") != Some(&self.top) {
             return;
         }
+        self.saw_load = true;
         let loader = text(frame, "loaderId").unwrap_or_default();
         self.open.retain(|_, request| request.loader == loader);
         let mut requested = false;
@@ -428,6 +447,25 @@ impl Answers {
         }
     }
 
+    pub async fn outstanding(&self, limit: Duration) -> bool {
+        let Some(watched) = &self.watched else {
+            return false;
+        };
+        let started = Instant::now();
+        let (saw_load, open) = lock(&watched.ledger).await_all_open(started);
+        let unseen = async {
+            if !saw_load {
+                let _ = watched
+                    .page
+                    .wait_until(Expectation::network_idle(REACTION))
+                    .timeout(limit)
+                    .await;
+            }
+        };
+        tokio::join!(self.settled(limit), unseen);
+        open || started.elapsed() > REACTION * 2
+    }
+
     async fn settled(&self, limit: Duration) {
         let Some(watched) = &self.watched else {
             return;
@@ -620,5 +658,18 @@ mod tests {
         assert!(page.waits(1300));
         page.event(1400, "Page.domContentEventFired", &json!({}));
         assert!(!page.waits(1400));
+    }
+
+    #[test]
+    fn a_fallback_waits_for_whatever_is_open() {
+        let mut page = Page::new();
+        page.asks(0, "data", "/data");
+        page.begin(100);
+        assert!(page.ledger.await_all_open(page.at(600)).1);
+        assert!(page.waits(1000));
+        page.answered(2000, "data");
+        assert!(!page.waits(2100));
+        assert!(!page.ledger.await_all_open(page.at(2200)).1);
+        assert!(!page.waits(2200));
     }
 }

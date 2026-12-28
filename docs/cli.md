@@ -338,10 +338,12 @@ matching iframe and sends the action with that iframe's current frame ID; if
 none appears the step fails with `frame_not_found`, naming the address and the
 iframes on the page. When a step has fallbacks, replay tries its target and then
 each fallback, 500 ms at a time, until one matches or the step's
-`missing_target_ms` (5 s) runs out. A step that ran on a fallback is listed in
-`retargeted` (step, recorded and used target): the page changed, so update the
-script. When nothing matched, the step fails with `target_unavailable`, naming
-every target it tried and the controls of the same role on the page now.
+`missing_target_ms` (5 s) runs out. While the page still waits for an answer, it
+does not try a fallback, because the old page's control could match. A step that
+ran on a fallback is listed in `retargeted` (step, recorded and used target):
+the page changed, so update the script. When nothing matched, the step fails
+with `target_unavailable`, naming every target it tried and the controls of the
+same role on the page now.
 At the first step that is not verified it stops and reports
 `failed_step` (index, action, locator, frame, operation ID, status, error and the
 operation record), `completed`, the `remaining` steps and a fresh `view`

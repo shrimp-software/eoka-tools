@@ -557,11 +557,26 @@ ok.onclick = async () => {
 };
 </script></body></html>"#;
 
+const ORDER: &str = r#"<html><head><title>Order</title></head><body>
+<h1>Your basket</h1><button id=next>Next</button><p id=out></p>
+<script>
+let step = 1, checks = 0;
+next.onclick = async () => {
+  if (step === 2) { out.textContent = `Ordered after ${checks} check`; return; }
+  checks += 1;
+  out.textContent = "Checking";
+  await fetch("/slow", { method: "POST" });
+  step = 2;
+  next.textContent = "Place order";
+};
+</script></body></html>"#;
+
 const ANSWERED_LATE: std::time::Duration = std::time::Duration::from_millis(1500);
 
 fn office(path: &str) -> Option<Reply> {
     match path {
         "/requests" => Reply::html(REQUESTS),
+        "/order" => Reply::html(ORDER),
         "/slow" => {
             std::thread::sleep(ANSWERED_LATE);
             Reply::html("done")
@@ -580,6 +595,12 @@ fn explore(session: &Session, name: &str) {
     session.output(&["step", &step.to_string()]);
 }
 
+fn expecting_text(session: &Session, name: &str, text: &str) {
+    let view = session.run(&["view"]);
+    let expect = json!({"kind": "visible", "target": format!("text:{text}")}).to_string();
+    session.run(&["--expect", &expect, "click", &target(&view, name)]);
+}
+
 #[test]
 #[ignore = "requires Chrome; a click recorded without an expectation waits for the server's answer"]
 fn a_click_without_an_expectation_replays_its_answer_before_the_next_step() {
@@ -596,5 +617,26 @@ fn a_click_without_an_expectation_replays_its_answer_before_the_next_step() {
     assert_eq!(
         session.run(&["eval", "log.textContent"]),
         "Approved Ava, Bob"
+    );
+}
+
+#[test]
+#[ignore = "requires Chrome; a fallback locator waits for the server's answer"]
+fn a_fallback_is_not_tried_on_the_page_that_is_about_to_change() {
+    let session = Session::agent("script-early-fallback");
+    let site = Site::start(office);
+    session.run(&["open", &site.url("/order")]);
+    expecting_text(&session, "Next", "Checking");
+    session.run(&["wait", "--text", "Place order"]);
+    expecting_text(&session, "Place order", "Ordered");
+    session.run(&["script", "save", "--name", "Order"]);
+    let yaml = std::fs::read_to_string(session.state_dir().join("scripts/order.yaml")).unwrap();
+    assert!(yaml.contains("css:#next"), "{yaml}");
+    let replayed = session.run(&["script", "run", "order", "--fast"]);
+    assert_eq!(replayed["completed"], 3, "{replayed}");
+    assert!(replayed.get("retargeted").is_none(), "{replayed}");
+    assert_eq!(
+        session.run(&["eval", "out.textContent"]),
+        "Ordered after 1 check"
     );
 }

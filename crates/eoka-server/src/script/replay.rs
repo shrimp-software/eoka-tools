@@ -659,6 +659,8 @@ pub async fn replay<D: Driver>(
                         .chain(planned.fallback().iter().map(Candidate::Fallback))
                         .collect();
                     let mut round = candidates.iter().copied().cycle();
+                    let mut untried = candidates.len();
+                    let mut looked = false;
                     loop {
                         let candidate = round.next().unwrap_or(Candidate::Recorded);
                         let sent =
@@ -678,8 +680,18 @@ pub async fn replay<D: Driver>(
                             }
                             break sent;
                         }
-                        if started.elapsed() >= budget {
+                        untried = untried.saturating_sub(1);
+                        let spent = started.elapsed();
+                        if spent >= budget && untried == 0 {
                             break sent;
+                        }
+                        if !looked {
+                            looked = true;
+                            let limit = budget.saturating_sub(spent).min(left(deadline));
+                            if answers.outstanding(limit).await {
+                                untried = candidates.len();
+                                round = candidates.iter().copied().cycle();
+                            }
                         }
                     }
                 }

@@ -258,7 +258,10 @@ pub(super) async fn perform(
     let candidates: Vec<Option<&LocatorSpec>> = std::iter::once(None)
         .chain(fallback.iter().map(Some))
         .collect();
-    for candidate in candidates.iter().cycle() {
+    let mut round = candidates.iter().copied().cycle();
+    let mut untried = candidates.len();
+    let mut looked = false;
+    while let Some(candidate) = round.next() {
         let mut attempt = match candidate {
             Some(target) => {
                 eoka_protocol::retarget_script_step(&request, target).map_err(config_error)?
@@ -268,7 +271,20 @@ pub(super) async fn perform(
         attempt.options.missing_target_ms = FALLBACK_WAIT_MS;
         attempt.operation_id = uuid::Uuid::new_v4().to_string();
         match run(page, ctx, bind(attempt)?, false).await {
-            Err(error) if target_missing(&error) && started.elapsed() < budget => {}
+            Err(error) if target_missing(&error) => {
+                untried = untried.saturating_sub(1);
+                let spent = started.elapsed();
+                if spent >= budget && untried == 0 {
+                    return Err(error);
+                }
+                if !looked {
+                    looked = true;
+                    if answers.outstanding(budget.saturating_sub(spent)).await {
+                        untried = candidates.len();
+                        round = candidates.iter().copied().cycle();
+                    }
+                }
+            }
             Ok(()) => {
                 if let Some(target) = candidate {
                     tracing::warn!(fallback = %target, "The recorded target matched nothing; the step ran on a fallback target. Update the script.");
@@ -276,7 +292,7 @@ pub(super) async fn perform(
                 answers.sent(&request, paused, limit).await;
                 return Ok(());
             }
-            other => return other,
+            Err(error) => return Err(error),
         }
     }
     Err(Error::Config("a step has no target to try".into()))
