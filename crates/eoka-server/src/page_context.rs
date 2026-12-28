@@ -8,18 +8,26 @@ pub(crate) const WORLD: &str = "eoka-context";
 const MAX_FRAMES: usize = 8;
 const FRAME_TEXT: usize = 1000;
 
-pub async fn capture(page: &Page) -> Option<PageContext> {
+pub struct Captured {
+    pub page: PageContext,
+    pub http_error: Option<u16>,
+}
+
+pub async fn capture(page: &Page) -> Option<Captured> {
     let (context, frames) = tokio::join!(
         tokio::time::timeout(Duration::from_secs(2), top_context(page)),
         tokio::time::timeout(Duration::from_secs(2), frames(page)),
     );
-    let mut context: PageContext = context.ok()??;
+    let (mut context, http_error) = context.ok()??;
     context.tab_id = page.target_id().to_string();
     if let Ok((frames, more)) = frames {
         context.truncated |= more;
         context.frames = frames;
     }
-    Some(context)
+    Some(Captured {
+        page: context,
+        http_error,
+    })
 }
 
 async fn frames(page: &Page) -> (Vec<FrameContext>, bool) {
@@ -52,9 +60,15 @@ async fn frames(page: &Page) -> (Vec<FrameContext>, bool) {
     (contexts, more)
 }
 
-async fn top_context(page: &Page) -> Option<PageContext> {
-    let context = evaluate_in_world(page.session(), page.target_id().as_str(), WORLD, SCRIPT);
-    serde_json::from_value(context.await.ok()?).ok()
+async fn top_context(page: &Page) -> Option<(PageContext, Option<u16>)> {
+    let context = evaluate_in_world(page.session(), page.target_id().as_str(), WORLD, SCRIPT)
+        .await
+        .ok()?;
+    let http_error = context["http_status"]
+        .as_u64()
+        .and_then(|status| u16::try_from(status).ok())
+        .filter(|status| *status >= 400);
+    Some((serde_json::from_value(context).ok()?, http_error))
 }
 
 pub(crate) async fn isolated_eval(

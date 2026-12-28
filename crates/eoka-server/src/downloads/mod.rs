@@ -657,7 +657,9 @@ async fn diagnose(
     action_status: ActionStatus,
     id: Option<String>,
 ) -> ErrorDetail {
-    let mut context = crate::page_context::capture(page).await;
+    let mut context = crate::page_context::capture(page)
+        .await
+        .map(|captured| captured.page);
     if let Some(context) = context.as_mut() {
         context.url = redact_url(&context.url);
     }

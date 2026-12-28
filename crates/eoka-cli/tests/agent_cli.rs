@@ -7,7 +7,7 @@
 mod support;
 
 use serde_json::{json, Value};
-use support::Session;
+use support::{Reply, Session, Site};
 
 #[test]
 #[ignore = "requires Chrome; cancellation while browser handler waits"]
@@ -359,4 +359,27 @@ fn an_agent_snapshot_is_cut_and_json_stays_whole() {
         .output()
         .unwrap();
     assert_eq!(refused.status.code(), Some(2));
+}
+
+#[test]
+#[ignore = "requires Chrome; an error page names its HTTP status"]
+fn opening_a_page_the_server_refused_names_its_http_status() {
+    let session = Session::new("http-status-cli").flags(&["--agent"]);
+    let site = Site::start(|path| {
+        if path == "/fine" {
+            Reply::html("<title>Fine</title><h1>Fine</h1>")
+        } else {
+            Reply::not_found()
+        }
+    });
+    let fine = session.run_text(&["open", &site.url("/fine")]);
+    assert!(!fine.contains("HTTP "), "{fine}");
+    let missing = session.run_text(&["open", &site.url("/missing")]);
+    assert!(missing.starts_with("navigate: verified"), "{missing}");
+    assert!(
+        missing.contains("The server answered this page with HTTP 404."),
+        "{missing}"
+    );
+    let back = session.run_text(&["open", &site.url("/fine")]);
+    assert!(!back.contains("HTTP "), "{back}");
 }

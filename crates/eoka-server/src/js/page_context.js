@@ -60,6 +60,7 @@
         url: clip(location.href, 4096),
         title: clip(document.title, 512),
         ready_state: document.readyState,
+        http_status: performance.getEntriesByType('navigation')[0]?.responseStatus,
         headings,
         messages,
         text_excerpt: text(main || document.body || document.documentElement, 2000),
