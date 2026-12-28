@@ -101,9 +101,10 @@ semantic step.
   (arrays, so keys are not repeated per row), labelled fields from definition
   lists and key/value tables, and the page's JSON-LD. Grids built from
   `role=grid`, `table` or `treegrid` elements (MUI, AG Grid) read as tables,
-  pinned columns included. A grid that draws only the rows in view gives those
-  rows; if it states its size (`aria-rowcount`), `count` is that size and
-  `truncated` is true: scroll the grid for the rest. It reads the data a page
+  pinned columns included. A grid or list that draws only the rows in view gives
+  those rows with `truncated: true`: scroll it for the rest. `count` is the
+  grid's stated size (`aria-rowcount`), or the rows drawn if it states none. It
+  reads the data a page
   embeds first (Next.js `__NEXT_DATA__` and app-router payloads, Nuxt
   `__NUXT_DATA__`, Apollo and Redux state, other inline JSON): records the page
   shows become `state` groups with clean column names and every row, rendered

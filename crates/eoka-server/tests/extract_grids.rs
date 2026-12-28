@@ -227,3 +227,72 @@ async fn a_table_keeps_sparse_columns_and_cells_that_span_many_rows() {
     assert!(text.contains("| Group 2 | Lamp 139 | $139 |"), "{text}");
     assert!(text.contains("| Total | 140 lamps | $9 |"), "{text}");
 }
+
+const VIRTUAL_LISTS: &[(&str, &str)] = &[
+    (
+        "rows placed inside a tall box",
+        "`<div style='height:500px;overflow:auto'><div style='height:12000px;position:relative'>${rows(24, (n) => `position:absolute;top:${n * 30 - 30}px;height:30px`)}</div></div>`",
+    ),
+    (
+        "padding under the rows",
+        "`<div style='height:500px;overflow:auto'><div style='padding-bottom:9000px'>${rows(24, () => 'height:30px')}</div></div>`",
+    ),
+    (
+        "a spacer after the rows",
+        "`<div style='height:500px;overflow:auto'><div>${rows(24, () => 'height:30px')}<div style='height:9000px'></div></div></div>`",
+    ),
+    (
+        "a list that scrolls with the page",
+        "`<div style='height:12000px;position:relative'>${rows(80, (n) => `position:absolute;top:${n * 30 - 30}px;height:30px`)}</div>`",
+    ),
+];
+
+const WHOLE_LISTS: &[(&str, &str)] = &[
+    (
+        "a short list in a tall page",
+        "`<div style='min-height:3000px'>${rows(5, () => '')}</div>`",
+    ),
+    (
+        "room for a sticky footer",
+        "`<div style='padding-bottom:120px'>${rows(80, () => 'height:30px')}</div><footer style='position:fixed;bottom:0;height:120px'>Total</footer>`",
+    ),
+    (
+        "a section that loads later",
+        "`<div>${rows(80, () => 'height:30px')}</div><div style='height:1500px'></div>`",
+    ),
+    (
+        "a hero above the list",
+        "`<div style='height:1200px'></div><div>${rows(12, () => 'height:30px')}</div>`",
+    ),
+    (
+        "a scrolling box that holds every row",
+        "`<div style='height:300px;overflow:auto'><div>${rows(40, () => 'height:30px')}</div></div>`",
+    ),
+    (
+        "masonry",
+        "`<div style='position:relative;height:3000px'>${rows(30, (n) => `position:absolute;left:${((n - 1) % 3) * 200}px;top:${Math.floor((n - 1) / 3) * 300}px;height:280px`)}</div>`",
+    ),
+];
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn a_list_with_room_for_rows_it_did_not_draw_is_truncated() {
+    let browser = Browser::launch().await.unwrap();
+    for (lists, truncated) in [(VIRTUAL_LISTS, true), (WHOLE_LISTS, false)] {
+        for (name, html) in lists {
+            let page = browser.new_blank_page().await.unwrap();
+            let script = format!(
+                "const rows = (count, style) => Array.from({{ length: count }}, (_, i) => `<div class=row style='${{style(i + 1)}}'><b>Lamp ${{i + 1}}</b> <i>$${{i + 1}}.50</i></div>`).join('');
+                document.body.innerHTML = {html};"
+            );
+            page.eval(&script).discard().await.unwrap();
+            let args = ExtractArgs {
+                max_rows: 200,
+                ..ExtractArgs::default()
+            };
+            let extracted = eoka_server::extract::extract(&page, args).await.unwrap();
+            assert_eq!(extracted.groups.len(), 1, "{name}: {:?}", extracted.groups);
+            assert_eq!(extracted.truncated, truncated, "{name}");
+        }
+    }
+}

@@ -183,7 +183,7 @@ function (options, ...nodes) {
             }
         }
         const filled = body.filter((row) => row.some((cell) => cell));
-        groups.push({ element, kind: 'table', ...unseen, columns, rows: body.map((row, r) => pick.map((get) => get(row, r))).filter((row) => row.some((cell) => cell)), score: filled.length * columns.length * 2 });
+        groups.push({ element, kind: 'table', lines: () => [...element.rows], ...unseen, columns, rows: body.map((row, r) => pick.map((get) => get(row, r))).filter((row) => row.some((cell) => cell)), score: filled.length * columns.length * 2 });
     }
     function* owned(node, wanted) {
         for (const child of elementChildren(node)) {
@@ -253,7 +253,8 @@ function (options, ...nodes) {
         const header = columns.map((_, i) => names.findLast((row) => row[i]?.value)?.[i].value);
         const unread = Math.max(0, Number(grid.getAttribute('aria-rowcount')) - lines.length) || 0;
         const partial = Number(grid.getAttribute('aria-colcount')) > columns.length;
-        tabulate(grid, header, cells.map((row) => row.map((cell) => cell?.value || '')), cells.map((row) => row.map((cell) => cell?.link || '')), { unread, partial });
+        const drawn = () => unread ? [] : [...owned(grid, (role) => role === 'row')];
+        tabulate(grid, header, cells.map((row) => row.map((cell) => cell?.value || '')), cells.map((row) => row.map((cell) => cell?.link || '')), { unread, partial, lines: drawn });
         return true;
     }
     function leaves(item, index, out, path, depth) {
@@ -356,7 +357,7 @@ function (options, ...nodes) {
         const rows = items.map((values) => keys.map(([key]) => values.get(key)?.value || ''));
         const length = rows.reduce((sum, row) => sum + row.join('').length, 0) / rows.length;
         const linkOnly = keys.length <= 2 && keys.some(([, entry]) => entry.name.endsWith(' url'));
-        groups.push({ element: container, kind: 'list', columns, rows, score: rows.length * Math.min(columns.length, 6) * Math.sqrt(Math.min(length, 400)) / (linkOnly ? 3 : 1) });
+        groups.push({ element: container, kind: 'list', lines: () => members.map(([first]) => first), columns, rows, score: rows.length * Math.min(columns.length, 6) * Math.sqrt(Math.min(length, 400)) / (linkOnly ? 3 : 1) });
     }
     function alike(child, model) {
         if (child.tagName !== model.tagName) return false;
@@ -400,6 +401,64 @@ function (options, ...nodes) {
         if (textful.length < 3) return;
         if (members.every((chunk) => chunk.every((element) => element.children.length === 0 && !rootOf(element))) && container.tagName !== 'UL' && container.tagName !== 'OL') return;
         listGroup(container, members);
+    }
+    function scrollerOf(element) {
+        const page = document.scrollingElement || document.documentElement;
+        for (let node = element; node && node !== page && node !== document.body; node = node.parentElement || node.getRootNode().host) {
+            if (node.scrollHeight > node.clientHeight + 1 && /auto|scroll|hidden/.test(getComputedStyle(node).overflowY)) return node;
+        }
+        return page;
+    }
+    function extent(boxes) {
+        return { top: Math.min(...boxes.map((box) => box.top)), bottom: Math.max(...boxes.map((box) => box.bottom)) };
+    }
+    function sized(element) {
+        const { height, minHeight, paddingTop, paddingBottom } = element.style;
+        return [height, minHeight, paddingTop, paddingBottom].some((value) => /[1-9][\d.]*px\)?$/.test(value));
+    }
+    function leavesRoom(lines) {
+        const filled = (element) => element.textContent.trim() || rootOf(element) || element.matches('img,svg,canvas,video,iframe,input') || element.querySelector('img,svg,canvas,video,iframe,input');
+        const drawn = lines.filter((line) => line.textContent.trim() && shown(line));
+        const siblings = new Map();
+        for (const line of drawn) {
+            const together = siblings.get(line.parentElement);
+            if (together) together.push(line);
+            else siblings.set(line.parentElement, [line]);
+        }
+        const [container, rows] = [...siblings].sort((a, b) => b[1].length - a[1].length)[0] || [null, []];
+        if (rows.length < 3) return false;
+        const scroller = scrollerOf(container);
+        const boxed = scroller !== document.scrollingElement;
+        const height = boxed ? scroller.clientHeight : innerHeight;
+        const top = boxed ? scroller.getBoundingClientRect().top + scroller.clientTop : 0;
+        let content = extent(rows.map((row) => row.getBoundingClientRect()));
+        const slack = Math.max(60, (content.bottom - content.top) / rows.length);
+        function beyond(boxes) {
+            if (!boxes.length) return false;
+            const reach = extent([content, ...boxes]);
+            const from = Math.max(reach.top, top);
+            const to = Math.min(reach.bottom, top + height);
+            const inView = to > from;
+            if (inView && (content.top > from + slack || content.bottom < to - slack)) return false;
+            return Math.max(content.top - reach.top, reach.bottom - content.bottom) > height * (inView ? 0.5 : 2);
+        }
+        const own = new Set(rows);
+        let inner = null;
+        for (let node = container, climbed = 0; node && node !== document.body && climbed < 6; inner = node, node = node.parentElement, climbed++) {
+            const spacers = [];
+            const others = [];
+            for (const child of node.children) {
+                if (child === inner || own.has(child) || !child.offsetHeight) continue;
+                const box = child.getBoundingClientRect();
+                if (filled(child)) others.push(box);
+                else if ((sized(child) || [...child.children].some(sized)) && (!climbed || boxed || box.top < content.bottom && box.bottom > content.top)) spacers.push(box);
+            }
+            if (beyond(spacers)) return true;
+            if (node === scroller) break;
+            content = extent([content, ...others]);
+            if (sized(node) && beyond([node.getBoundingClientRect()])) return true;
+        }
+        return false;
     }
     ignoreVisibility = !shown(document.body || document.documentElement);
     let scope;
@@ -458,7 +517,7 @@ function (options, ...nodes) {
         groups: chosen.map((group) => {
             const rows = group.rows.slice(0, options.max_rows);
             const count = group.rows.length + (group.unread || 0);
-            if (count > rows.length || group.partial) truncated = true;
+            if (count > rows.length || group.partial || leavesRoom(group.lines())) truncated = true;
             return { kind: group.kind, name: label(group.element), selector: selectorOf(group.element), count, columns: group.columns, rows };
         }),
         fields,
