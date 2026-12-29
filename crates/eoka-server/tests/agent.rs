@@ -1354,10 +1354,12 @@ async fn a_wrong_option_in_a_cross_site_frame_names_the_closest_ones() {
             value: value.into(),
         })
     };
+    let started = std::time::Instant::now();
     let refused = agent
         .step(&browser, &browser, &page, &operations, select("Tawn 27"))
         .await
         .unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(4));
     let error = refused.operation_error.unwrap();
     assert_eq!(error.code, "target_unavailable");
     assert!(

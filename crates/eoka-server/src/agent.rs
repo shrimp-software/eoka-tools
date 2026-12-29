@@ -1200,6 +1200,7 @@ impl AgentSession {
                                     .with_destination(args.destination)
                                     .with_timeout(Duration::from_millis(action_timeout_ms))
                                     .with_expect(expect),
+                                &args.action,
                                 args.action_timeout_ms,
                             ),
                             Execution {
@@ -1705,7 +1706,16 @@ mod replayable_tests {
     }
 }
 
-fn missing_target_wait(options: ActionOptions, explicit_timeout_ms: Option<u64>) -> ActionOptions {
+const LATE_OPTION_WAIT: Duration = Duration::from_secs(1);
+
+fn missing_target_wait(
+    options: ActionOptions,
+    action: &AgentAction,
+    explicit_timeout_ms: Option<u64>,
+) -> ActionOptions {
+    if matches!(action, AgentAction::Select { target, .. } if target.starts_with('@')) {
+        return options.with_missing_target(LATE_OPTION_WAIT);
+    }
     match explicit_timeout_ms {
         Some(timeout) => {
             let wait = options.missing_target_ms.max(timeout);

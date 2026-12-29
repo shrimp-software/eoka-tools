@@ -36,7 +36,11 @@ pub(crate) async fn find(
     let eoka::Detail::Action { receipt, .. } = error.detail() else {
         return None;
     };
-    if error.code() != ErrorCode::TargetUnavailable || receipt.dispatch != DispatchState::NotSent {
+    let refused = matches!(
+        error.code(),
+        ErrorCode::TargetUnavailable | ErrorCode::ActionTimeout
+    );
+    if !refused || receipt.dispatch != DispatchState::NotSent {
         return None;
     }
     tokio::time::timeout_at(deadline.min(Instant::now() + BUDGET), read(page, action))
