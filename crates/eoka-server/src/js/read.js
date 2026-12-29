@@ -192,15 +192,12 @@ function (options, ...nodes) {
         if (tag === 'SUP' && /^\[?\d+\]?$/.test(content.trim()) && element.querySelector('a[href^="#"]')) return '';
         return content;
     }
-    function cells(row) {
-        return [...row.children].filter((cell) => cell.tagName === 'TD' || cell.tagName === 'TH');
-    }
     function dataTable(table) {
         if (table.querySelector('table')) return false;
         if (table.getAttribute('role') === 'presentation') return false;
         const rows = [...table.rows];
         if (rows.length < 2) return false;
-        const widths = rows.map((row) => cells(row).length);
+        const widths = rows.map((row) => cellsOf(row).length);
         const width = Math.max(...widths);
         if (width < 2) return false;
         return [...table.querySelectorAll('td,th')].every((cell) => !cell.querySelector('p,div p,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,pre'));
@@ -212,11 +209,12 @@ function (options, ...nodes) {
     }
     function table(element, prefix, state) {
         const grid = [];
-        const rows = [...element.rows].filter(shown);
+        const head = heads.get(element);
+        const rows = [...(head ? head.rows : []), ...element.rows].filter(shown);
         rows.forEach((row, y) => {
             grid[y] = grid[y] || [];
             let x = 0;
-            for (const cell of cells(row)) {
+            for (const cell of cellsOf(row)) {
                 while (grid[y][x] !== undefined) x++;
                 const text = shown(cell) ? cellText(cell, state) : '';
                 const span = Math.min(cell.colSpan || 1, 50);
@@ -235,10 +233,10 @@ function (options, ...nodes) {
         const caption = element.caption ? cellText(element.caption, state) : '';
         gap(prefix);
         if (caption) { emit(caption, prefix); gap(prefix); }
-        const header = rows[0] && cells(rows[0]).every((cell) => cell.tagName === 'TH') || element.tHead;
-        const head = header ? filled.shift() : filled[0].map(() => '');
-        emit(`| ${head.join(' | ')} |`, prefix);
-        emit(`|${head.map(() => ' --- ').join('|')}|`, prefix);
+        const header = rows[0] && cellsOf(rows[0]).every((cell) => cell.tagName === 'TH') || head || element.tHead;
+        const names = header ? filled.shift() : filled[0].map(() => '');
+        emit(`| ${names.join(' | ')} |`, prefix);
+        emit(`|${names.map(() => ' --- ').join('|')}|`, prefix);
         for (const row of filled) emit(`| ${row.join(' | ')} |`, prefix);
         gap(prefix);
     }
@@ -257,7 +255,7 @@ function (options, ...nodes) {
             gap(prefix);
             return;
         }
-        if (skipped.has(tag) || !shown(element)) return;
+        if (skipped.has(tag) || spent.has(element) || !shown(element)) return;
         if (!options.full && boilerplate(element)) return;
         if (tag === 'SLOT') { for (const child of children(element)) block(child, prefix, state); return; }
         const isBlock = blocks.has(tag) || rootOf(element) || (tag.includes('-') && getComputedStyle(element).display !== 'inline') || element.getAttribute('role') === 'heading';
@@ -271,7 +269,7 @@ function (options, ...nodes) {
             gap(prefix);
             return;
         }
-        if (tag === 'TABLE' && dataTable(element)) { table(element, prefix, state); return; }
+        if (tag === 'TABLE' && (heads.has(element) || dataTable(element))) { table(element, prefix, state); return; }
         if (tag === 'PRE') {
             gap(prefix);
             const language = (element.querySelector('code')?.className || element.className || '').match(/(?:lang|language)-([\w+#-]+)/)?.[1] || '';
@@ -331,6 +329,9 @@ function (options, ...nodes) {
     const { root, roots, article, best, invalid } = pickRoot();
     if (invalid) return { markdown: '', truncated: false, found: false, invalid_selector: true, url: location.href, title: document.title };
     if (!root) return { markdown: '', truncated: false, found: false, url: location.href, title: document.title };
+    const heads = splitHeads([...document.querySelectorAll('table')].filter(shown));
+    for (const table of heads.keys()) if (!dataTable(table) || !roots.some((each) => each.contains(table))) heads.delete(table);
+    const spent = new Set(heads.values());
     const rootLength = roots.reduce((sum, each) => sum + textOf(each).length, 0);
     for (const each of roots) { block(each, '', {}); emit(flushLine(), ''); gap(''); }
     let markdown = lines.join('\n');

@@ -401,3 +401,26 @@ async fn extract_groups_cached_entities_by_type_in_page_order() {
     assert_eq!(names("Lamp"), expected("Solar lamp"));
     assert_eq!(names("Shop"), expected("Corner shop"));
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn extract_reads_records_after_a_script_of_unclosed_braces() {
+    let browser = Browser::launch().await.unwrap();
+    let page = browser.new_blank_page().await.unwrap();
+    let unclosed = "const unclosed = document.createElement('script'); unclosed.textContent = Array.from({length: 40000}, (_, i) => `var a${i} = { x: 1;\\n`).join(''); document.body.prepend(unclosed);";
+    page.eval(&format!("{ENTITIES}{unclosed}"))
+        .discard()
+        .await
+        .unwrap();
+    let extracted = eoka_server::extract::extract(&page, ExtractArgs::default())
+        .await
+        .unwrap();
+    assert!(
+        extracted
+            .groups
+            .iter()
+            .any(|group| group.name == "__APOLLO_STATE__.Lamp:*"),
+        "{:?}",
+        extracted.groups
+    );
+}
