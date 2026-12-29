@@ -139,21 +139,32 @@ impl OperationManager {
         origin: Option<&crate::script::Origin>,
         recorded: &(Action, ActionOptions),
         frames: &[eoka_protocol::FrameSummary],
-        verified: bool,
+        proof: Proof,
     ) {
         let (action, options) = recorded;
-        if verified {
+        let tab = page.target_id().as_str();
+        let (stored, destination, tabs_before) = match proof {
+            Proof::Verified { destination } => {
+                let stored = self
+                    .script()
+                    .record(operation_id, origin, action, options, frames);
+                (stored, destination, Vec::new())
+            }
+            Proof::Sent { tabs_before } => {
+                let stored = self.script().record_unverified(
+                    operation_id,
+                    tab,
+                    origin,
+                    action,
+                    options,
+                    frames,
+                );
+                (stored, None, tabs_before)
+            }
+        };
+        if stored {
             self.script()
-                .record(operation_id, origin, action, options, frames);
-        } else {
-            self.script().record_unverified(
-                operation_id,
-                page.target_id().as_str(),
-                origin,
-                action,
-                options,
-                frames,
-            );
+                .ran_in(tab, destination.as_deref(), tabs_before);
         }
         if let Ok(Ok(url)) = tokio::time::timeout(LANDED_URL_LIMIT, page.url()).await {
             self.script().landed(url);
@@ -328,6 +339,9 @@ impl OperationManager {
             } else {
                 Vec::new()
             };
+            let tabs_before = execution
+                .exploratory
+                .then(|| tokio::spawn(opened_tabs(page.clone(), page.target_id().to_string())));
             let frames = crate::capture::Frames::hold(&page);
             let mut dialog = None;
             let deadline = tokio::time::Instant::now() + Duration::from_millis(options.timeout_ms);
@@ -393,16 +407,9 @@ impl OperationManager {
                     .map(|detail| closest_options::name(detail, closest))
             });
             if let Some(Ok(receipt)) = &result {
-                if let Some(verified) = recordable_outcome(receipt, execution.exploratory) {
+                if let Some(proof) = proof_of(receipt, tabs_before).await {
                     manager
-                        .record_succeeded(
-                            &id,
-                            &page,
-                            origin.as_ref(),
-                            &recorded,
-                            &addressed,
-                            verified,
-                        )
+                        .record_succeeded(&id, &page, origin.as_ref(), &recorded, &addressed, proof)
                         .await;
                 }
             }
@@ -711,16 +718,47 @@ fn unconfirmed(record: &mut OperationRecord, code: &str) {
 }
 
 const INTERRUPTED_INPUT_RELEASE: Duration = Duration::from_secs(5);
-fn recordable_outcome(receipt: &ActionReceipt, exploratory: bool) -> Option<bool> {
-    match receipt.outcome {
-        ActionOutcome::VerifiedComplete => Some(true),
-        ActionOutcome::OutcomeUnknown
-            if exploratory && receipt.dispatch == eoka::DispatchState::Acknowledged =>
+enum Proof {
+    Verified { destination: Option<String> },
+    Sent { tabs_before: Vec<String> },
+}
+
+async fn proof_of(
+    receipt: &ActionReceipt,
+    explored: Option<tokio::task::JoinHandle<Vec<String>>>,
+) -> Option<Proof> {
+    match (receipt.outcome, explored) {
+        (ActionOutcome::VerifiedComplete, _) => Some(Proof::Verified {
+            destination: receipt
+                .destination_target_id
+                .as_ref()
+                .map(ToString::to_string),
+        }),
+        (ActionOutcome::OutcomeUnknown, Some(tabs_before))
+            if receipt.dispatch == eoka::DispatchState::Acknowledged =>
         {
-            Some(false)
+            Some(Proof::Sent {
+                tabs_before: tabs_before.await.unwrap_or_default(),
+            })
         }
         _ => None,
     }
+}
+
+pub(crate) async fn opened_tabs(page: Page, opener: String) -> Vec<String> {
+    let targets: eoka::Result<serde_json::Value> = page
+        .session()
+        .transport()
+        .send("Target.getTargets", &serde_json::json!({}))
+        .await;
+    let targets = targets.unwrap_or_default();
+    targets["targetInfos"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|target| target["type"] == "page" && target["openerId"] == opener.as_str())
+        .filter_map(|target| target["targetId"].as_str().map(str::to_owned))
+        .collect()
 }
 
 const LANDED_URL_LIMIT: Duration = Duration::from_millis(500);

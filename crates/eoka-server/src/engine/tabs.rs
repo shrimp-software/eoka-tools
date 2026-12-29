@@ -83,6 +83,7 @@ impl Engine {
                 &[],
             );
             script.landed(url.clone());
+            script.ran_in(&tab_id, None, Vec::new());
         }
         self.sync_network_recording().await?;
         Ok(Reply::text(format!(
@@ -99,9 +100,21 @@ impl Engine {
             tab_summary(&tab).await?
         };
         self.sync_current_target_features().await?;
+        self.note_switch(tab_id).await;
         Ok(Reply::text(format!(
             "Switched to tab [{tab_id}]\nURL: {url}\nTitle: {title}"
         )))
+    }
+
+    async fn note_switch(&self, tab_id: &str) {
+        let from = self.operations.script().tab().map(str::to_owned);
+        let Some(from) = from.filter(|from| from != tab_id) else {
+            return;
+        };
+        if let Ok(tab) = self.require_tab() {
+            let opened = crate::operations::opened_tabs(tab.page.clone(), from).await;
+            self.operations.script().switched(tab_id, &opened);
+        }
     }
 
     pub(super) async fn cmd_tab_attach(&mut self, args: &TabIdArgs) -> Answer {
@@ -114,6 +127,7 @@ impl Engine {
             tab_summary(&tab).await?
         };
         self.sync_current_target_features().await?;
+        self.note_switch(&tab_id).await;
         Ok(Reply::text(format!(
             "Attached to tab [{tab_id}]\nURL: {url}\nTitle: {title}"
         )))

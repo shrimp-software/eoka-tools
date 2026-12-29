@@ -857,6 +857,7 @@ eoka.ops.class AgentControl
   readonly: bool
   required: bool
   role: str
+  row: str | None
   target: str
   validation_message: str | None
   value: str | None
@@ -1465,6 +1466,7 @@ eoka.ops.class ScriptTraceStepVariant2
   fallback: list[Any]
   frame: ScriptFrame | None
   options: Any
+  row: list[str]
   step: Literal['perform']
 eoka.ops.class ShadowClick
   frame_id: str

@@ -58,7 +58,8 @@ eoka --agent --session work step '{"action":{"kind":"click","target":"@e3"},"exp
 
 `open` prints its outcome and then the page, so it needs no `view` after it.
 `view` prints the page as text: `title | url`, `# heading`, `! message`, one
-line per control (`@e3 link "Learn more"`, then a field's `value="..."`, any of
+line per control (`@e3 link "Learn more"`, then `in "..."` with its row's text when
+it has no name or shares it, a field's `value="..."`, any of
 `disabled focused readonly required checked expanded collapsed invalid`, and a
 select's `options`; over 20 it shows 5 and `and N more`, `select` still takes
 any label, and `view --name NAME` prints them all), `frame URL` before the
@@ -158,7 +159,8 @@ script. A dialog you answer
 (`dialog accept`/`dismiss`) while a step waits on it is saved with that step and
 answered the same way on replay. View references are saved
 as `role:<role>:<name>` locators (inside an iframe too: the step keeps the
-iframe's URL and replay finds it again), and filled or typed text as required
+iframe's URL and replay finds it again; one that repeats in a list keeps its
+row's text, and replay refuses to act in any other row), and filled or typed text as required
 `--param` values, like URL passwords and token-like URL query values, so
 secrets stay out of the script unless you pass
 `--inline-values`. `save` refuses steps it cannot replay and names them; act on

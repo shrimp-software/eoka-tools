@@ -248,6 +248,9 @@ pub fn agent_text(cmd: &str, response: &Response, filtered: bool) -> Option<Stri
 
 fn control_line(control: &AgentControl, lists: Lists) -> String {
     let mut line = format!("{} {} {:?}", control.target, control.role, control.name);
+    if let Some(row) = &control.row {
+        let _ = write!(line, " in {row:?}");
+    }
     if let Some(value) = &control.value {
         let _ = write!(line, " value={value:?}");
     }

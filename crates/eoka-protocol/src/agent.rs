@@ -218,6 +218,11 @@ pub struct AgentControl {
     pub value: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<String>,
+    #[schemars(
+        description = "Text of the row or card the control sits in, for controls without a name or with a name others share."
+    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<String>,
 }

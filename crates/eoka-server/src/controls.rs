@@ -7,7 +7,13 @@ use serde_json::{json, Value};
 
 use crate::snapshot::{FrameRef, MAX_FRAMES};
 
-const SCRIPT: &str = include_str!("js/controls.js");
+const SCRIPT: &str = concat!(
+    "(() => { const isOpenLayer = ",
+    include_str!("js/open_layer.js"),
+    "; return ",
+    include_str!("js/controls.js"),
+    "})()"
+);
 const DRAW_LABELS: &str = include_str!("js/annotate.js");
 const PICK: &str = "function (indexes) { return indexes.map((index) => this.elements[index]); }";
 const WORLD: &str = "eoka-view";
@@ -25,6 +31,7 @@ const UNCHECKED: u32 = 128;
 const EXPANDED: u32 = 256;
 const COLLAPSED: u32 = 512;
 const IN_SELECT: u32 = 1024;
+const LAYER_SHIFT: u32 = 16;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Control {
@@ -43,8 +50,16 @@ pub struct Control {
     pub value: Option<String>,
     pub options: Vec<String>,
     pub in_select: bool,
+    pub layer: u32,
     source: usize,
     index: usize,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RowText {
+    pub row: usize,
+    pub lines: Vec<String>,
+    pub has_more: bool,
 }
 
 #[derive(Deserialize)]
@@ -92,6 +107,7 @@ impl Control {
                 .map(|option| option.chars().take(80).collect())
                 .collect(),
             in_select: has(IN_SELECT),
+            layer: flags >> LAYER_SHIFT,
             source,
             index,
         }
@@ -617,8 +633,23 @@ impl Controls {
         found
     }
 
-    pub async fn backend_ids(&self, positions: &[usize]) -> Result<Vec<i64>> {
-        let mut ids = vec![0; positions.len()];
+    pub async fn row_texts(&self, positions: &[usize]) -> Result<Vec<RowText>> {
+        self.per_control(
+            positions,
+            "function (indexes) { return this.rowTexts(indexes); }",
+        )
+        .await
+    }
+
+    pub async fn row_labels(&self, positions: &[usize]) -> Result<Vec<Option<String>>> {
+        self.per_control(
+            positions,
+            "function (indexes) { return this.rowLabels(indexes); }",
+        )
+        .await
+    }
+
+    fn by_source(&self, positions: &[usize]) -> Result<Vec<Vec<(usize, usize)>>> {
         let mut by_source: Vec<Vec<(usize, usize)>> = vec![Vec::new(); self.sources.len()];
         for (slot, &position) in positions.iter().enumerate() {
             let node = self
@@ -627,6 +658,40 @@ impl Controls {
                 .ok_or_else(|| anyhow!("Control {position} is not in this capture"))?;
             by_source[node.source].push((slot, node.index));
         }
+        Ok(by_source)
+    }
+
+    async fn per_control<T: serde::de::DeserializeOwned>(
+        &self,
+        positions: &[usize],
+        function: &str,
+    ) -> Result<Vec<T>> {
+        let by_source = self.by_source(positions)?;
+        let reads = by_source
+            .iter()
+            .enumerate()
+            .filter(|(_, wanted)| !wanted.is_empty())
+            .map(|(source, wanted)| async move {
+                let indexes: Vec<usize> = wanted.iter().map(|(_, index)| *index).collect();
+                let mut read = self.sources[source]
+                    .call(function, &[json!(indexes)], true)
+                    .await?;
+                let values: Vec<T> = serde_json::from_value(read["value"].take())?;
+                Ok::<_, anyhow::Error>((wanted, values))
+            });
+        let mut found: Vec<(usize, T)> = Vec::with_capacity(positions.len());
+        for read in futures_util::future::join_all(reads).await {
+            let (wanted, values) = read?;
+            found.extend(wanted.iter().map(|(slot, _)| *slot).zip(values));
+        }
+        anyhow::ensure!(found.len() == positions.len(), "Rows returned no report");
+        found.sort_unstable_by_key(|(slot, _)| *slot);
+        Ok(found.into_iter().map(|(_, value)| value).collect())
+    }
+
+    pub async fn backend_ids(&self, positions: &[usize]) -> Result<Vec<i64>> {
+        let mut ids = vec![0; positions.len()];
+        let by_source = self.by_source(positions)?;
         let reads = by_source
             .iter()
             .enumerate()

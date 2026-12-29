@@ -72,9 +72,11 @@ fn trace_text(trace: &ScriptTrace) -> String {
                 action,
                 frame,
                 dialog,
+                row,
                 ..
             } => {
                 let (kind, detail) = eoka_server::script::summary(action);
+                let detail = detail.map(|detail| eoka_server::script::in_row(detail, row));
                 let mut line = match detail {
                     Some(detail) => format!("{kind} {detail}"),
                     None => kind,

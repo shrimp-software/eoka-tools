@@ -95,7 +95,11 @@ what blocks its tab. MCP tools and Tack receive the same codes. See [agent brows
 
 `view` is the one page read: the selected page URL/title, document readiness
 (when not complete), visible headings and status/alert messages, every control
-with its `@eN` reference, and up to 2,000 characters of visible text.
+with its `@eN` reference, and up to 2,000 characters of visible text. A control
+without a name, or with a name others share, also says which table row, list item
+or card it is in (`button "Actions" in "Lamp 3"`; `row` in the JSON). When the
+page does not fit, the controls and text of an open dialog, menu or list box
+come first.
 Document readiness does not establish that an application has finished loading.
 Context is best effort; it covers the top document, its open shadow roots and up
 to eight iframes with visible text, and excludes hidden text, closed shadow
@@ -236,8 +240,18 @@ them.
 first URL, and every later step is a `goto` or a `perform` without an
 `operation_id`, so each run uses fresh IDs. Targets are made replayable:
 
-- A reference from `view` becomes `role:<role>:<name>` from that view, with a
-  match index when the name is shared.
+- A reference from `view` becomes `role:<role>:<name>` from that view.
+- When other controls share the name, or the name begins or ends in a number, the step also gets the text
+  of the `row` the control sits in (table row, list item or card), one entry per
+  piece of text. Replay acts only in the row that holds every entry exactly. If
+  no row does, or several do, the step fails with `target_unavailable` before
+  anything is clicked, and lists the rows on the page now. The row keeps only the
+  entries that repeat the control's name or a value the script typed, when those
+  are enough; otherwise it keeps all of them, so delete an entry that changes
+  between runs, such as a time. Steps with a `row` have no `fallback`.
+- A shared name outside any row is saved with an ID or link address that only
+  it has, or else with a match index and a warning that replay picks it by
+  position.
 - `fill`/`select` text targets that the daemon resolved by field name become the
   matching field's role and name, or `label:<text>`.
 - Live targets (`label:`, `role:`, `placeholder:`, `css:`, `text:`) are kept.
@@ -268,6 +282,11 @@ element, recorded when the step ran: its test id (`data-testid`, `data-test`,
 placeholder, and its label or text. A fallback is kept only when it matched that
 element and nothing else.
 
+A target taken from a `view` is saved with `exact: true` when, as the step ran,
+its whole name found that control and nothing else, and so are its label and text
+fallbacks. "Save" then never presses "Save and send". Other names, and scripts
+saved earlier, match any control whose name contains the text.
+
 ```yaml
 - perform:
     action:
@@ -279,8 +298,19 @@ element and nothing else.
     - text:Sign in
 ```
 
+```yaml
+- perform:
+    action:
+      kind: click
+      target:
+        query: { kind: role, role: button, name: Actions }
+    row:
+    - Lamp 3
+    - 2 left
+```
+
 A step whose target cannot be replayed (an unknown reference, an unnamed control
-among several, an iframe with neither a stable URL nor a name, a step acting in
+among several that no row tells apart, a control in one of several rows that read the same, an iframe with neither a stable URL nor a name, a step acting in
 two iframes) is listed and refused; `--allow-unstable` saves it anyway. Filled and typed text becomes a required param named after the field
 (`${email}`), also where an expectation repeats it. A password in a URL
 (`${url_password}`) and token-like query or fragment values such as
@@ -295,6 +325,18 @@ with `exploratory: true` on its `perform`, and replay (both `script run` and
 eoka-runner) only checks that it was sent. Both kinds are listed as warnings
 when the file is saved; add an `expect` to verify them.
 
+After such a step, and before a key press that follows typing, replay waits
+until the requests that the step caused are answered, at most 5 s. Requests that
+the page repeats or keeps open by itself (polls, long polls, streams) do not
+count.
+
+A `tab switch` to the tab that the last exploratory step opened saves that step
+with the new tab's URL as its `expect` and `destination: new_tab`, so replay
+moves there too. A step in a tab that no step leads to is refused, because replay
+would run it in the earlier tab: repeat the click that opens the tab with an
+`expect`, save from the first step in that tab with `--from-step`, or save it
+anyway with `--allow-unstable`.
+
 `script run FILE --param NAME=VALUE` (or a kept script's name) checks the whole script first: every required
 param must be given. With no session running it starts one. A file holding
 only `goto` and `perform` steps (what `script save` writes) is replayed step by
@@ -308,10 +350,12 @@ matching iframe and sends the action with that iframe's current frame ID; if
 none appears the step fails with `frame_not_found`, naming the address and the
 iframes on the page. When a step has fallbacks, replay tries its target and then
 each fallback, 500 ms at a time, until one matches or the step's
-`missing_target_ms` (5 s) runs out. A step that ran on a fallback is listed in
-`retargeted` (step, recorded and used target): the page changed, so update the
-script. When nothing matched, the step fails with `target_unavailable`, naming
-every target it tried and the controls of the same role on the page now.
+`missing_target_ms` (5 s) runs out. While the page still waits for an answer, it
+does not try a fallback, because the old page's control could match. A step that
+ran on a fallback is listed in `retargeted` (step, recorded and used target):
+the page changed, so update the script. When nothing matched, the step fails
+with `target_unavailable`, naming every target it tried and the controls of the
+same role on the page now.
 At the first step that is not verified it stops and reports
 `failed_step` (index, action, locator, frame, operation ID, status, error and the
 operation record), `completed`, the `remaining` steps and a fresh `view`

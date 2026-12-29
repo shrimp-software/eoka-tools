@@ -1,15 +1,57 @@
 use super::*;
-use crate::script::{Driver, Sent};
+use crate::script::{Driver, Found, Replayable, Sent};
+use eoka::LocatorSpec;
+use std::time::Duration;
 
 impl Driver for Engine {
+    fn page(&self) -> Option<eoka::Page> {
+        let tab = self.require_state().ok()?.current_tab()?;
+        Some(tab.page.clone())
+    }
+
     fn send(&mut self, request: Request) -> Sent<'_> {
         Box::pin(async move { Response::answered(self.handle(request).await) })
+    }
+
+    fn find_in_row<'a>(
+        &'a mut self,
+        operation_id: &'a str,
+        target: LocatorSpec,
+        row: &'a [String],
+        wait: Duration,
+    ) -> Found<'a> {
+        Box::pin(async move {
+            let page = self.page().ok_or("no page is open")?;
+            let found = tokio::select! {
+                biased;
+                found = crate::row::find(&page, &target, row, wait) => found?,
+                blocker = blockers::interrupted(&page, true) => {
+                    return Err(format!("{}: {}", blocker.code(), blocker.describe()));
+                }
+            };
+            self.operations.script().placed(
+                operation_id,
+                Replayable {
+                    row: row.to_vec(),
+                    ..Replayable::live(target)
+                },
+            );
+            Ok(found)
+        })
     }
 }
 
 struct Fast<'a>(&'a mut Engine);
 
 impl Driver for Fast<'_> {
+    fn page(&self) -> Option<eoka::Page> {
+        self.0.page()
+    }
+
+    fn pauses_after(&self, action: &eoka::Action) -> bool {
+        crate::script::types_fast(action)
+    }
+
     fn send(&mut self, mut request: Request) -> Sent<'_> {
         let mut types = false;
         if let Request::ActionPerform(perform) = &mut request {
@@ -29,6 +71,16 @@ impl Driver for Fast<'_> {
             }
             response
         })
+    }
+
+    fn find_in_row<'a>(
+        &'a mut self,
+        operation_id: &'a str,
+        target: LocatorSpec,
+        row: &'a [String],
+        wait: Duration,
+    ) -> Found<'a> {
+        self.0.find_in_row(operation_id, target, row, wait)
     }
 }
 
