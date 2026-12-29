@@ -211,6 +211,7 @@ function (options, ...nodes) {
         const grid = [];
         const head = heads.get(element);
         const rows = [...(head ? head.rows : []), ...element.rows].filter(shown);
+        const left = rowsLeft(rows);
         rows.forEach((row, y) => {
             grid[y] = grid[y] || [];
             let x = 0;
@@ -218,7 +219,7 @@ function (options, ...nodes) {
                 while (grid[y][x] !== undefined) x++;
                 const text = shown(cell) ? cellText(cell, state) : '';
                 const span = Math.min(cell.colSpan || 1, 50);
-                const down = Math.min(cell.rowSpan || 1, 50);
+                const down = Math.min(cell.rowSpan || left[y], left[y]);
                 for (let dy = 0; dy < down; dy++) {
                     grid[y + dy] = grid[y + dy] || [];
                     for (let dx = 0; dx < span; dx++) grid[y + dy][x + dx] = dy === 0 && dx === 0 ? text : (dy > 0 ? text : '');

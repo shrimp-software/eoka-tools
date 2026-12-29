@@ -180,7 +180,7 @@ fn extracted(value: &serde_json::Value) -> String {
         text.push_str("No tables, lists or fields found. Try read, or extract --full.\n");
     }
     if value["truncated"] == true {
-        text.push_str("truncated: raise --max-rows or --max-groups, or narrow with --selector\n");
+        text.push_str("truncated: raise --max-rows or --max-groups, narrow with --selector, or scroll a list that draws only the rows in view\n");
     }
     text
 }

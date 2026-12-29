@@ -2,11 +2,12 @@ use std::collections::{BTreeMap, HashMap};
 
 use eoka::{FrameSession, Page};
 use eoka_protocol::sidecar::ServerError;
-use eoka_protocol::{DetailCode, ExtractArgs, ExtractedGroup, PageExtract, PageRead, ReadArgs};
+use eoka_protocol::{DetailCode, ExtractArgs, PageExtract, PageRead, ReadArgs};
 use futures_util::{stream, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+mod agree;
 mod schema;
 mod state;
 
@@ -46,7 +47,7 @@ struct FrameRead {
 struct FrameExtract {
     found: bool,
     invalid_selector: bool,
-    groups: Vec<ExtractedGroup>,
+    groups: Vec<state::Listed>,
     fields: BTreeMap<String, String>,
     structured: Vec<Value>,
     heading: String,
@@ -466,7 +467,13 @@ async fn extract_frame(
         }
     }
     if extracted.found {
+        let lists: Vec<&str> = extracted
+            .groups
+            .iter()
+            .map(|list| list.group.selector.as_str())
+            .collect();
         let options = json!({
+            "lists": lists,
             "budget_ms": BUDGET_MS,
             "full": args.full,
             "images": args.images,
@@ -522,6 +529,7 @@ pub async fn extract(page: &Page, args: ExtractArgs) -> Result<PageExtract, Serv
         }
         result.truncated |= extracted.truncated || extracted.state.truncated;
         let merged = state::merge(extracted.groups, extracted.state, args.selector.is_some());
+        result.truncated |= merged.more;
         for mut pair in merged.groups {
             if frame.info.parent_id.is_some() {
                 pair.shown.frame = Some(frame.info.url.clone());
