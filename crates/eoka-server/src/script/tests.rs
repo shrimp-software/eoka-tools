@@ -614,6 +614,22 @@ impl<F: FnMut(&Request, usize) -> Response + Send> Driver for Fake<F> {
         let response = (self.answer)(&request, count);
         Box::pin(async move { response })
     }
+
+    fn find_in_row<'a>(
+        &'a mut self,
+        _: &'a str,
+        _: LocatorSpec,
+        row: &'a [String],
+        _: std::time::Duration,
+    ) -> Found<'a> {
+        Box::pin(async move {
+            if row == ["Lamp 9"] {
+                Ok(backend(77))
+            } else {
+                Err(format!("no row says {row:?}"))
+            }
+        })
+    }
 }
 
 #[tokio::test]
@@ -776,6 +792,16 @@ async fn a_step_that_outlives_the_run_deadline_is_reported_as_uncertain() {
                     verified()
                 }
             })
+        }
+
+        fn find_in_row<'a>(
+            &'a mut self,
+            _: &'a str,
+            _: LocatorSpec,
+            _: &'a [String],
+            _: std::time::Duration,
+        ) -> Found<'a> {
+            Box::pin(async { Err("no rows here".into()) })
         }
     }
     let planned = plan(
@@ -1475,7 +1501,7 @@ fn saved_fallbacks_are_one_line_unless_they_address_an_iframe() {
         saved.yaml
     );
     let planned = plan(&saved.yaml, &BTreeMap::new(), remedies()).unwrap();
-    let Planned::Perform(_, None, fallback, _) = &planned.steps[1] else {
+    let Planned::Perform(_, None, fallback, ..) = &planned.steps[1] else {
         panic!("not a perform step");
     };
     assert_eq!(fallback, &[css("#signin"), LocatorSpec::text("Sign in")]);
@@ -1859,4 +1885,68 @@ fn a_fast_replay_is_recorded_without_the_pace_it_was_given() {
         })
         .collect();
     assert_eq!(paces, [json!(null), json!("native")]);
+}
+
+#[tokio::test]
+async fn a_row_step_takes_its_typed_text_from_a_param_and_never_acts_without_its_row() {
+    let mut recorder = Recorder::default();
+    did(&mut recorder, &navigate("https://shop.test/"));
+    did(&mut recorder, &fill(label("Name"), "Lamp 3"));
+    let delete = LocatorSpec::role_named("button", "Delete");
+    let checked = |target: &LocatorSpec| {
+        expect(json!({"kind": "checked", "target": target, "checked": true}))
+    };
+    recorder.record(
+        "op",
+        Some(&Origin::new("click").with_target(Some(Replayable {
+            row: vec!["Lamp 3".into()],
+            ..Replayable::live(delete)
+        }))),
+        &click(backend(12)),
+        &checked(&backend(12)),
+        &[],
+    );
+    let saved = save(&recorder.steps(), &options("rows"), remedies()).unwrap();
+    assert!(saved.warnings.is_empty(), "{:?}", saved.warnings);
+    assert!(!saved.yaml.contains("Lamp 3"), "{}", saved.yaml);
+    for (name, completed) in [("Lamp 9", 3), ("Lamp 30", 2)] {
+        let planned = plan(&saved.yaml, &values(&[("name", name)]), remedies()).unwrap();
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let mut driver = Fake {
+            sent: sent.clone(),
+            answer: |request: &Request, _| match request {
+                Request::AgentObserve(_) => Response::ok(observation()),
+                _ => verified(),
+            },
+        };
+        let (result, _) = replay(&planned, &mut driver, 60_000, remedies()).await;
+        assert_eq!(result.completed, completed, "{name}");
+        let clicked = sent
+            .lock()
+            .unwrap()
+            .iter()
+            .find_map(|request| match request {
+                Request::ActionPerform(perform)
+                    if perform.action.kind() == eoka::ActionKind::Click =>
+                {
+                    Some(perform.clone())
+                }
+                _ => None,
+            });
+        assert_eq!(clicked.is_some(), completed == 3);
+        if let Some(clicked) = clicked {
+            assert_eq!(clicked.action.target(), Some(&backend(77)));
+            assert_eq!(
+                serde_json::to_value(&clicked.options.expect).unwrap(),
+                serde_json::to_value(checked(&backend(77)).expect).unwrap()
+            );
+        } else {
+            let failed = result.failed_step.unwrap();
+            assert_eq!(failed.status, OperationStatus::NotDispatched);
+            assert_eq!(
+                failed.step.locator.as_deref(),
+                Some("role:button:Delete in the row \"Lamp 30\"")
+            );
+        }
+    }
 }

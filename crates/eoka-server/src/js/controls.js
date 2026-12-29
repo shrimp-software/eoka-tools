@@ -43,6 +43,11 @@
         return implicitRole(el);
     };
     const shown = el => el.checkVisibility({ visibilityProperty: true });
+    const contents = el => getComputedStyle(el).display === 'contents';
+    const childrenOf = el => {
+        const assigned = el.localName === 'slot' ? el.assignedNodes({ flatten: true }) : [];
+        return assigned.length ? assigned : (el.shadowRoot || el).childNodes;
+    };
     const generated = (el, pseudo) => {
         const content = getComputedStyle(el, pseudo).content;
         if (!content || content === 'none' || content === 'normal') return '';
@@ -51,9 +56,10 @@
     };
     const ownContent = (el, visited) => {
         let out = generated(el, '::before');
-        for (const child of (el.shadowRoot || el).childNodes) out += alternative(child, visited);
+        for (const child of childrenOf(el)) out += alternative(child, visited);
         return out + generated(el, '::after');
     };
+    let treeName = false;
     const alternative = (node, visited) => {
         if (node.nodeType === Node.TEXT_NODE) return node.data;
         if (node.nodeType !== Node.ELEMENT_NODE || visited.has(node)) return '';
@@ -61,7 +67,8 @@
         const el = node;
         const tag = el.localName;
         if (tag === 'script' || tag === 'style' || tag === 'template') return '';
-        if (el.getAttribute('aria-hidden') === 'true' || (tag !== 'option' && !shown(el))) return '';
+        if (el.getAttribute('aria-hidden') === 'true' || (tag !== 'option' && !shown(el) && !contents(el))) return '';
+        if (treeName && (el.getAttribute('role') === 'group' || el.getAttribute('role') === 'treeitem')) return '';
         const label = squash(el.getAttribute('aria-label'));
         if (label) return ` ${label} `;
         switch (tag) {
@@ -128,7 +135,9 @@
         }
         if ((tag === 'img' || tag === 'area') && squash(el.getAttribute('alt'))) return squash(el.getAttribute('alt'));
         if (FROM_CONTENT.has(role)) {
+            treeName = role === 'treeitem';
             const text = contentOf(el);
+            treeName = false;
             if (text) return text;
         }
         return squash(el.getAttribute('title'))
@@ -166,10 +175,13 @@
             && !Array.prototype.some.call(el.childNodes, child => child.nodeType === Node.ELEMENT_NODE
                 || (child.nodeType === Node.TEXT_NODE && child.data.trim()))
             && (el.offsetWidth > 0 || el.offsetHeight > 0);
-    const visit = (root, hiddenAbove, inertAbove) => {
+    const MAX_LAYERS = 4095;
+    let layers = 0;
+    const visit = (root, hiddenAbove, inertAbove, layerAbove) => {
         for (let el = root.firstElementChild; el; el = el.nextElementSibling) {
             const hidden = hiddenAbove || el.getAttribute('aria-hidden') === 'true';
             const inert = inertAbove || el.inert;
+            const layer = !hidden && !inert && isOpenLayer(el) ? Math.min(++layers, MAX_LAYERS) : layerAbove;
             const role = hidden || inert ? null : roleOf(el);
             if (role && CONTROL.has(role) && (el.localName === 'option' ? !el.closest('datalist') && shown(el.closest('select') || el) : shown(el))) {
                 const tag = el.localName;
@@ -188,7 +200,7 @@
                     | (checked === true ? 64 : checked === false ? 128 : 0)
                     | (expanded === true ? 256 : expanded === false ? 512 : 0);
                 const inSelect = tag === 'option' && !!el.closest('select');
-                const control = [role, nameOf(el, role), flags | (inSelect ? 1024 : 0), null,
+                const control = [role, nameOf(el, role), flags | (inSelect ? 1024 : 0) | (layer << 16), null,
                     VALUED.has(role) || (tag === 'select' && role === 'listbox') ? valueOf(el) || null : null,
                     tag === 'select' ? Array.from(el.options, option => squash(option.label || option.text)) : null];
                 if (invalid) {
@@ -199,11 +211,11 @@
             }
             if (el.shadowRoot) {
                 collectLabels(el.shadowRoot);
-                visit(el.shadowRoot, hidden, inert);
+                visit(el.shadowRoot, hidden, inert, layer);
             } else if (!hidden && !inert && mayHostClosedRoot(el)) {
                 hosts.push(el);
             }
-            if (el.firstElementChild) visit(el, hidden, inert);
+            if (el.firstElementChild) visit(el, hidden, inert, layer);
         }
     };
     const closedRoots = new Map();
@@ -212,7 +224,7 @@
         for (const root of roots) {
             if (root !== document && root.host) closedRoots.set(root.host, root);
             collectLabels(root);
-            visit(root, false, false);
+            visit(root, false, false, 0);
         }
         const report = { listed: JSON.stringify(controls), hosts: hosts.slice(0, MAX_REPORTED_HOSTS) };
         hosts = [];
@@ -311,7 +323,7 @@
                 const tag = el.localName;
                 if (SKIP.has(tag) || el.getAttribute('aria-hidden') === 'true') continue;
                 const shownHere = el.checkVisibility({ visibilityProperty: true });
-                if (!shownHere && !el.checkVisibility()) continue;
+                if (!shownHere && !el.checkVisibility() && !contents(el)) continue;
                 const index = position.get(el);
                 const control = index === undefined ? null : controls[index];
                 let role;
@@ -353,5 +365,123 @@
         walk(document.body || document.documentElement, base + 1, true);
         return lines.join('\n');
     };
-    return Object.assign(Object.create({ elements, controls, scan, snapshot }), report);
+    const LABELLED = new Set(['button', 'link', 'textbox', 'searchbox', 'combobox', 'listbox', 'checkbox', 'radio',
+        'switch', 'slider', 'spinbutton']);
+    const ROW_ROLES = new Set(['row', 'listitem', 'article']);
+    const MAX_ROW_LINES = 40;
+    const MAX_ROW_TEXT = 1000;
+    const LABEL_LINES = 6;
+    const UNREAD = new Set(['script', 'style', 'template', 'noscript', 'select', 'textarea']);
+    const linesOf = root => {
+        const lines = [];
+        let pending = '';
+        const flush = () => {
+            const line = squash(pending);
+            if (/[\p{L}\p{N}]/u.test(line)) lines.push(line);
+            pending = '';
+        };
+        const read = el => {
+            for (const child of childrenOf(el)) {
+                if (lines.length > MAX_ROW_LINES) return;
+                if (child.nodeType === Node.TEXT_NODE) pending += child.data;
+                if (child.nodeType !== Node.ELEMENT_NODE) continue;
+                flush();
+                if (UNREAD.has(child.localName) || !(shown(child) || contents(child))) continue;
+                read(child);
+                flush();
+            }
+        };
+        read(root);
+        flush();
+        return lines;
+    };
+    const inProse = (row, name) => (row.innerText || '').split(/[\n\t]+/).map(squash)
+        .some(line => line !== name && line.includes(name));
+    const composedParent = el => el.parentElement || el.getRootNode().host || null;
+    const looksLikeSiblings = el => {
+        const kindOf = node => node.classList[0] || (node.localName.includes('-') ? node.localName : '');
+        const kind = kindOf(el);
+        return !!kind && !!el.parentElement && Array.prototype.some.call(el.parentElement.children,
+            peer => peer !== el && peer.localName === el.localName && kindOf(peer) === kind);
+    };
+    const peerKey = index => JSON.stringify(controls[index].slice(0, 2));
+    let peersHeld = null;
+    const heldBy = (index, el) => {
+        if (!peersHeld) {
+            peersHeld = new Map();
+            controls.forEach((_, at) => {
+                const key = peerKey(at);
+                if (!peersHeld.has(key)) peersHeld.set(key, []);
+                peersHeld.get(key).push(at);
+            });
+        }
+        const key = peerKey(index);
+        if (Array.isArray(peersHeld.get(key))) {
+            const counts = new Map();
+            for (const at of peersHeld.get(key)) {
+                for (let up = elements[at]; up; up = composedParent(up)) counts.set(up, (counts.get(up) || 0) + 1);
+            }
+            peersHeld.set(key, counts);
+        }
+        return peersHeld.get(key).get(el) || 0;
+    };
+    const rowLines = index => {
+        const control = elements[index];
+        const own = new Set([...linesOf(control), controls[index][1]]);
+        let bare = null;
+        let nearest = null;
+        for (let el = composedParent(control); el && el !== document.body; el = composedParent(el)) {
+            const row = ROW_ROLES.has(structureOf(el));
+            if (!row && !looksLikeSiblings(el)) continue;
+            const lines = linesOf(el);
+            if (lines.length > MAX_ROW_LINES || lines.reduce((sum, line) => sum + line.length, 0) > MAX_ROW_TEXT) break;
+            const others = lines.filter(line => !own.has(line));
+            if (!others.length) {
+                if (row && lines.length) bare ||= { el, lines, others };
+                continue;
+            }
+            const held = heldBy(index, el);
+            if (nearest && held !== nearest.held) break;
+            nearest = { el, lines, others, held };
+            if (row) break;
+        }
+        return nearest || bare;
+    };
+    const rowTexts = indexes => {
+        const seen = new Map();
+        return indexes.map((index, at) => {
+            const found = rowLines(index);
+            if (!found) return { row: indexes.length + at, lines: [], has_more: false };
+            if (!seen.has(found.el)) seen.set(found.el, seen.size);
+            return { row: seen.get(found.el), lines: found.lines, has_more: found.others.length > 0 };
+        });
+    };
+    const counting = values => values.every((value, at) => /^\W*\d+\W*$/.test(value)
+        && (!at || parseInt(value.replace(/\D/g, ''), 10) - parseInt(values[at - 1].replace(/\D/g, ''), 10) === 1));
+    const rowLabels = indexes => {
+        const groups = new Map();
+        for (const index of indexes) {
+            const [role, name, flags] = controls[index];
+            if (!LABELLED.has(role) || flags & 1024 || (name && heldBy(index, document.documentElement) < 2)) continue;
+            const row = rowLines(index);
+            if (!row || (name && role === 'link' && inProse(row.el, name))) continue;
+            const others = row.others.filter(line => line.length > 2);
+            if (!others.length) continue;
+            if (!groups.has(peerKey(index))) groups.set(peerKey(index), []);
+            groups.get(peerKey(index)).push([index, others]);
+        }
+        const labels = new Map();
+        for (const group of groups.values()) {
+            const rows = Array.from(new Map(group.map(([, others]) => [others.join('\n'), others])).values());
+            const tells = at => {
+                const column = rows.map(others => others[at]);
+                return column.every(Boolean) && new Set(column).size === column.length
+                    && !(column.length > 1 && counting(column));
+            };
+            const at = Math.max(Array.from({ length: LABEL_LINES }, (_, line) => line).findIndex(tells), 0);
+            for (const [index, others] of group) labels.set(index, others[at] ?? others[0]);
+        }
+        return indexes.map(index => labels.get(index) ?? null);
+    };
+    return Object.assign(Object.create({ elements, controls, scan, snapshot, rowTexts, rowLabels }), report);
 })()

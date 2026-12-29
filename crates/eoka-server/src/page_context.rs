@@ -3,7 +3,13 @@ use eoka_protocol::{FrameContext, PageContext};
 use serde_json::json;
 use std::{fmt::Write, time::Duration};
 
-const SCRIPT: &str = include_str!("js/page_context.js");
+const SCRIPT: &str = concat!(
+    "(() => { const isOpenLayer = ",
+    include_str!("js/open_layer.js"),
+    "; return ",
+    include_str!("js/page_context.js"),
+    "})()"
+);
 pub(crate) const WORLD: &str = "eoka-context";
 const MAX_FRAMES: usize = 8;
 const FRAME_TEXT: usize = 1000;

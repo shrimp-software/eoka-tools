@@ -18,8 +18,8 @@ use crate::engine::blockers::Remedies;
 
 pub use fallback::collect as fallbacks;
 pub use fast::{hasten, types_fast, AFTER_TYPING};
-pub use locator::{describe, describe_value, replayable, summary, Control, Replayable};
-pub use replay::{plan, replay, Driver, Plan, Planned, Refusal, Sent};
+pub use locator::{describe, describe_value, in_row, replayable, summary, Control, Replayable};
+pub use replay::{pin_script_step, plan, replay, Driver, Found, Plan, Planned, Refusal, Sent};
 pub use save::{build as save, DEFAULT_NAME};
 pub use trace::{framed, is_absolute, redacted, typed_key, Origin, Recorder};
 

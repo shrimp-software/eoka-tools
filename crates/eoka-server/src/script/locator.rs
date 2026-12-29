@@ -23,6 +23,14 @@ pub fn describe(locator: &LocatorSpec) -> String {
     }
 }
 
+pub fn in_row(described: String, row: &[String]) -> String {
+    if row.is_empty() {
+        described
+    } else {
+        format!("{described} in the row {}", crate::row::describe(row))
+    }
+}
+
 pub fn describe_value(value: &Value) -> String {
     serde_json::from_value::<LocatorSpec>(value.clone())
         .map_or_else(|_| value.to_string(), |locator| describe(&locator))
@@ -69,6 +77,7 @@ pub struct Replayable {
     pub locator: LocatorSpec,
     pub unstable: Option<String>,
     pub fallback: Vec<LocatorSpec>,
+    pub row: Vec<String>,
 }
 
 impl Replayable {
@@ -77,6 +86,7 @@ impl Replayable {
             locator,
             unstable: None,
             fallback: Vec::new(),
+            row: Vec::new(),
         }
     }
 }
@@ -100,6 +110,7 @@ pub fn replayable(controls: &[Control], backend: i64, target: &str) -> Replayabl
     else {
         return Replayable {
             fallback: Vec::new(),
+            row: Vec::new(),
             locator: spec(LocatorQuery::BackendNode { id: backend.into() }, None),
             unstable: Some(format!(
                 "{target} is not a control in the page's accessibility tree, so its role and name are unknown"
@@ -134,6 +145,7 @@ pub fn replayable(controls: &[Control], backend: i64, target: &str) -> Replayabl
             locator: spec(query, ambiguous.then_some(position)),
             unstable,
             fallback: Vec::new(),
+            row: Vec::new(),
         };
     }
     let needle = name.to_lowercase();

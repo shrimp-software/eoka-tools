@@ -1060,6 +1060,13 @@
         "role": {
           "type": "string"
         },
+        "row": {
+          "description": "Text of the row or card the control sits in, for controls without a name or with a name others share.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "target": {
           "type": "string"
         },
@@ -4826,6 +4833,13 @@
             },
             "options": {
               "default": null
+            },
+            "row": {
+              "description": "Text of the row the target sits in; replay acts only in the row that holds every entry.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             "step": {
               "const": "perform",
@@ -12562,7 +12576,7 @@
             "type": "string"
           },
           "warnings": {
-            "description": "Unstable steps saved because allow_unstable was set, steps recorded without an expectation whose saved expectation was inferred, and actions left out because they were sent but did not verify.",
+            "description": "Unstable steps saved because allow_unstable was set, steps recorded without an expectation whose saved expectation was inferred, steps that pick their target by position, and actions left out because they were sent but did not verify.",
             "items": {
               "type": "string"
             },

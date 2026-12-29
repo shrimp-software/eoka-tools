@@ -359,3 +359,41 @@ async fn a_banner_step_looks_again_after_a_failed_try_and_stops_at_an_ambiguous_
     assert!(result.unwrap_err().contains("dialog"));
     runner.close().await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome; a step with a row acts in that row or not at all"]
+async fn a_step_with_a_row_acts_only_in_that_row() {
+    let run = |names: &[&str]| {
+        let rows: String = names
+            .iter()
+            .map(|name| format!("<tr><td>{name}</td><td><button onclick=done.textContent=this.closest('tr').cells[0].textContent>Delete</button></td></tr>"))
+            .collect();
+        let config = json!({
+            "name": "rows",
+            "target": {"url": format!("data:text/html,<table>{rows}</table><p id=done></p>")},
+            "actions": [{"perform": {
+                "action": {"kind": "click", "target": "role:button:Delete"},
+                "row": ["Lamp 3"],
+                "options": {
+                    "missing_target_ms": 300,
+                    "expect": {"kind": "text", "target": "css:#done", "value": "Lamp 3"}
+                }
+            }}]
+        });
+        Config::parse(&config.to_string()).unwrap()
+    };
+    let config = run(&["Newest 0", "Chair 2", "Lamp 3"]);
+    let mut runner = Runner::new(&config.browser).await.unwrap();
+    assert!(runner.run(&config).await.unwrap().success);
+    for names in [&["Chair 2", "Lamp 30"][..], &["Lamp 3", "Lamp 3"][..]] {
+        let refused = match runner.run(&run(names)).await {
+            Ok(result) => {
+                assert!(!result.success, "{result:?}");
+                format!("{result:?}")
+            }
+            Err(error) => error.to_string(),
+        };
+        assert!(refused.contains("Lamp 3"), "{refused}");
+    }
+    runner.close().await.unwrap();
+}

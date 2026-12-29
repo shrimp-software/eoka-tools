@@ -1438,6 +1438,10 @@ class AgentControl(TypedDict):
     """The "required" field; absent when the server omits it."""
     role: str
     """The "role" field."""
+    row: NotRequired[str | None]
+    """Text of the row or card the control sits in, for controls without a name or with
+    a name others share.
+    """
     target: str
     """The "target" field."""
     validation_message: NotRequired[str | None]
@@ -1560,8 +1564,8 @@ class ScriptSaveResult(TypedDict):
     """URL the script starts at."""
     warnings: list[str]
     """Unstable steps saved because allow_unstable was set, steps recorded without an
-    expectation whose saved expectation was inferred, and actions left out because
-    they were sent but did not verify.
+    expectation whose saved expectation was inferred, steps that pick their target
+    by position, and actions left out because they were sent but did not verify.
     """
     yaml: str
     """eoka-runner YAML. Pass it to script_run, or store it; it holds no typed values
@@ -1612,6 +1616,10 @@ class ScriptTraceStepVariant2(TypedDict):
     """The "frame" field; absent when the server omits it."""
     options: NotRequired[Any]
     """The "options" field; absent when the server omits it."""
+    row: NotRequired[list[str]]
+    """Text of the row the target sits in; replay acts only in the row that holds every
+    entry.
+    """
     step: Literal["perform"]
     """The "step" field."""
 

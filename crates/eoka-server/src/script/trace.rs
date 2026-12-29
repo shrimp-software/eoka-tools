@@ -37,6 +37,7 @@ pub struct Recorder {
     awaiting: Option<String>,
     answers: std::collections::HashMap<String, ScriptDialog>,
     hastened: std::collections::HashSet<String>,
+    placed: std::collections::HashMap<String, Origin>,
     unverified: VecDeque<LeftOut>,
 }
 
@@ -117,7 +118,7 @@ fn flag_unstable(value: &Value, reasons: &mut Vec<String>) {
     }
 }
 
-fn retarget(value: &mut Value, from: &Value, to: &Value) {
+pub(super) fn retarget(value: &mut Value, from: &Value, to: &Value) {
     if from.is_null() {
         return;
     }
@@ -218,6 +219,7 @@ impl Recorder {
         self.awaiting = None;
         self.answers.clear();
         self.hastened.clear();
+        self.placed.clear();
         self.unverified.clear();
         cleared
     }
@@ -236,6 +238,13 @@ impl Recorder {
         self.hastened.insert(operation_id.to_owned());
     }
 
+    pub fn placed(&mut self, operation_id: &str, target: Replayable) {
+        self.placed.insert(
+            operation_id.to_owned(),
+            Origin::new("action").with_target(Some(target)),
+        );
+    }
+
     fn as_asked(&self, operation_id: &str, action: &Action) -> Action {
         if self.hastened.contains(operation_id) {
             super::fast::unpaced(action)
@@ -247,6 +256,7 @@ impl Recorder {
     pub fn forget(&mut self, operation_id: &str) {
         self.answers.remove(operation_id);
         self.hastened.remove(operation_id);
+        self.placed.remove(operation_id);
     }
 
     pub fn record(
@@ -260,6 +270,8 @@ impl Recorder {
         self.awaiting = None;
         let dialog = self.answers.remove(operation_id);
         let action = self.as_asked(operation_id, action);
+        let placed = self.placed.remove(operation_id);
+        let origin = placed.as_ref().or(origin);
         self.store(origin, &action, options, frames, false, dialog);
     }
 
@@ -275,6 +287,8 @@ impl Recorder {
         self.awaiting = None;
         let dialog = self.answers.remove(operation_id);
         let action = self.as_asked(operation_id, action);
+        let placed = self.placed.remove(operation_id);
+        let origin = placed.as_ref().or(origin);
         if self.store(origin, &action, options, frames, true, dialog) {
             self.awaiting = Some(target_id.to_owned());
         }
@@ -373,12 +387,14 @@ impl Recorder {
                 let mut reasons = Vec::new();
                 let mut action = serde_json::to_value(action).unwrap_or_default();
                 let mut fallback = Value::Array(Vec::new());
+                let mut row = Vec::new();
                 let mut options = options_value(options);
                 if let Some(target) = origin.and_then(|origin| origin.target.as_ref()) {
                     let replayable = serde_json::to_value(&target.locator).unwrap_or_default();
                     retarget(&mut options, &action["target"], &replayable);
                     action["target"] = replayable;
                     reasons.extend(target.unstable.clone());
+                    row.clone_from(&target.row);
                     fallback = serde_json::to_value(&target.fallback).unwrap_or(fallback);
                 }
                 let frame = address(
@@ -402,6 +418,7 @@ impl Recorder {
                         options,
                         frame,
                         fallback,
+                        row,
                         dialog,
                     },
                     unstable: (!reasons.is_empty()).then(|| reasons.join("; ")),
