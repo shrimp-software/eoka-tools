@@ -275,6 +275,7 @@ function (options) {
         const share = numeric.has(name) ? 0.6 : 0.3;
         return linkish(name) || hits >= Math.max(1, Math.ceil(rendered * share));
     }
+    const lists = (options.lists || []).map((selector) => (document.querySelector(selector)?.textContent || '').replace(/\s+/g, ' ').toLowerCase());
     const groups = [];
     for (const [path, items] of buckets) {
         if (performance.now() > deadline) { truncated = true; break; }
@@ -284,17 +285,23 @@ function (options) {
         const columns = [...presence.keys()].filter((key) => presence.get(key) >= Math.max(2, rows.length * 0.3));
         const distinct = (key) => new Set(rows.map((row) => row.get(key) || '')).size;
         const identifying = new Set(columns.filter((key) => !linkish(key) && distinct(key) >= rows.length * 0.8));
+        const nameShown = (row) => [...identifying].map((key) => row.get(key)).find((value) => value && visible(value, true) && rendered(value));
         const sample = rows.slice(0, 100);
+        const found = new Map();
         let shownRows = 0;
         let misses = 0;
         const hits = new Map(columns.map((key) => [key, 0]));
-        for (const row of sample) {
-            const real = [...identifying].some((key) => row.has(key) && visible(row.get(key), true) && rendered(row.get(key)));
-            if (!real) { if (++misses >= 10 && !shownRows) break; continue; }
+        for (const [index, row] of sample.entries()) {
+            const name = nameShown(row);
+            if (name) found.set(index, name.replace(/\s+/g, ' ').trim().toLowerCase());
+            else { if (++misses >= 10 && !shownRows) break; continue; }
             shownRows++;
             for (const key of columns) if (row.has(key) && !linkish(key) && visible(row.get(key), false)) hits.set(key, hits.get(key) + 1);
         }
         if (shownRows < Math.min(2, rows.length)) continue;
+        const inside = (list) => [...found.values()].filter((name) => list.includes(name)).length;
+        const list = lists.findIndex((text) => inside(text) >= shownRows * 0.6);
+        const scattered = list < 0 && found.size < (Math.max(...found.keys()) + 1) * 0.8;
         const kept = [];
         const byValues = new Map();
         const total = (key) => rows.reduce((sum, row) => sum + (row.get(key) || '').length + (/[A-Z ]/.test(row.get(key) || '') ? 2 : 0), 0);
@@ -313,10 +320,17 @@ function (options) {
         const numeric = new Set(kept.filter((key) => rows.every((row) => /^-?[\d.,]*$/.test(row.get(key) || ''))));
         const shown = kept.map((key) => shownColumn(key, hits.get(key), shownRows, numeric));
         if (!shown.some(Boolean)) continue;
-        const table = rows.map((row) => kept.map((key) => row.get(key) || ''));
+        const given = scattered ? rows.filter(nameShown) : rows;
+        const table = given.map((row) => kept.map((key) => row.get(key) || ''));
         const shownCount = shown.filter(Boolean).length;
         const length = table.slice(0, 100).reduce((sum, row) => sum + row.filter((_, i) => shown[i]).join('').length, 0) / Math.min(table.length, 100);
-        groups.push({ name: path, count: rows.length, columns: kept, shown, rows: table.slice(0, options.max_rows), score: rows.length * Math.min(shownCount, 6) * Math.sqrt(Math.min(length, 400)) });
+        const extra = [...presence.keys()].filter((key) => !kept.includes(key) && !linkish(key));
+        groups.push({
+            name: path, count: given.length, columns: kept, shown, rows: table.slice(0, options.max_rows),
+            known: given.slice(0, options.max_rows).map((row) => extra.map((key) => row.get(key)).filter(Boolean)),
+            list: list < 0 ? null : list,
+            score: rows.length * Math.min(shownCount, 6) * Math.sqrt(Math.min(length, 400)),
+        });
     }
     groups.sort((a, b) => b.score - a.score);
     function distinctKeys(row, keys) {

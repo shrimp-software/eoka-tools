@@ -1,4 +1,6 @@
-use eoka::{cdp::Session, BackendNodeId, FrameId, FrameSession, LocatorQuery, LocatorSpec, Page};
+use eoka::{
+    cdp::Session, BackendNodeId, FrameId, FrameSession, LocatorQuery, LocatorSpec, Page, TextMatch,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -55,6 +57,7 @@ pub fn candidates(
     tag: &str,
     attribute: impl Fn(&str) -> Option<String>,
     role: Option<(&str, &str)>,
+    matching: TextMatch,
 ) -> Vec<LocatorQuery> {
     let mut found = Vec::new();
     for name in TEST_IDS {
@@ -81,15 +84,9 @@ pub fn candidates(
     if let Some((role, name)) = role.filter(|(_, name)| !name.trim().is_empty()) {
         let text = name.split_whitespace().collect::<Vec<_>>().join(" ");
         if LABELLED_ROLES.contains(&role) {
-            found.push(LocatorQuery::Label {
-                text,
-                matching: eoka::TextMatch::Contains,
-            });
+            found.push(LocatorQuery::Label { text, matching });
         } else if TEXT_ROLES.contains(&role) {
-            found.push(LocatorQuery::Text {
-                text,
-                matching: eoka::TextMatch::Contains,
-            });
+            found.push(LocatorQuery::Text { text, matching });
         }
     }
     found
@@ -241,6 +238,22 @@ async fn described(page: &Page, world: &World<'_>, element: &LocatorSpec) -> Opt
     Node::only_match(page, element).await?.describe(page).await
 }
 
+pub async fn exact(page: &Page, element: &LocatorSpec, named: &LocatorSpec) -> Option<LocatorSpec> {
+    let (LocatorQuery::BackendNode { id }, LocatorQuery::Role { role, name, .. }) =
+        (&element.query, &named.query)
+    else {
+        return None;
+    };
+    let mut exact = LocatorSpec::new(LocatorQuery::Role {
+        role: role.clone(),
+        name: Some(name.clone()?),
+        matching: TextMatch::Exact,
+    });
+    exact.frame_id.clone_from(&named.frame_id);
+    let found = Node::only_match(page, &exact).await?;
+    (found.id == *id).then_some(exact)
+}
+
 pub async fn collect(
     page: &Page,
     element: &LocatorSpec,
@@ -261,7 +274,12 @@ async fn spares(
     let world = World::open(page, element.frame_id.as_ref()).await?;
     let described = described(page, &world, element).await?;
     let mut wanted: Vec<LocatorSpec> = Vec::new();
-    for query in candidates(&described.tag, |name| described.attribute(name), role) {
+    let matching = match &primary.query {
+        LocatorQuery::Role { matching, .. } => *matching,
+        _ => TextMatch::Contains,
+    };
+    let attribute = |name: &str| described.attribute(name);
+    for query in candidates(&described.tag, attribute, role, matching) {
         let mut spec = LocatorSpec::new(query);
         spec.frame_id.clone_from(&element.frame_id);
         if spec.query != primary.query && !wanted.contains(&spec) {

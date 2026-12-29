@@ -84,17 +84,21 @@ fn replace_words(text: &str, literal: &str, placeholder: &str) -> String {
     result
 }
 
+fn replace_text(text: &mut String, literal: &str, placeholder: &str) {
+    if text == literal {
+        *text = placeholder.into();
+    } else if literal.chars().count() >= 3 {
+        *text = replace_words(text, literal, placeholder);
+    }
+}
+
 fn replace_value(value: &mut Value, literal: &str, placeholder: &str) {
     match value {
         Value::Object(map) => {
             for (key, child) in map.iter_mut() {
                 match child {
                     Value::String(text) if matches!(key.as_str(), "value" | "text") => {
-                        if text == literal {
-                            *text = placeholder.into();
-                        } else if literal.chars().count() >= 3 {
-                            *text = replace_words(text, literal, placeholder);
-                        }
+                        replace_text(text, literal, placeholder);
                     }
                     _ => replace_value(child, literal, placeholder),
                 }
@@ -251,7 +255,11 @@ fn without_secrets(address: &str, params: &mut Params) -> String {
 
 fn one_line(locator: &Value) -> Value {
     match serde_json::from_value::<eoka::LocatorSpec>(locator.clone()) {
-        Ok(spec) if spec.frame_id.is_none() && spec.index.is_none() => {
+        Ok(spec)
+            if spec.frame_id.is_none()
+                && spec.index.is_none()
+                && spec.to_string().parse().ok().as_ref() == Some(&spec) =>
+        {
             Value::String(spec.to_string())
         }
         _ => {
@@ -272,6 +280,7 @@ fn perform(step: &ScriptStep, params: &mut Params, inline: bool) -> Value {
         options,
         frame,
         fallback,
+        row,
         dialog,
     } = &step.kind
     else {
@@ -297,6 +306,9 @@ fn perform(step: &ScriptStep, params: &mut Params, inline: bool) -> Value {
     }
     if !fallback.is_empty() {
         perform["fallback"] = fallback.iter().map(one_line).collect();
+    }
+    if !row.is_empty() {
+        perform["row"] = json!(row);
     }
     if exploratory(step) {
         perform["exploratory"] = Value::Bool(true);
@@ -355,6 +367,29 @@ fn inferred_steps(steps: &[ScriptStep], from_step: usize) -> Vec<String> {
                     "step {} ({}) ran without an expectation; {check}. Edit its expect to verify more.",
                     index + 1,
                     step.command
+                )
+            })
+        })
+        .collect()
+}
+
+fn positional_steps(steps: &[ScriptStep], from_step: usize) -> Vec<String> {
+    steps
+        .iter()
+        .enumerate()
+        .skip(from_step.saturating_sub(1))
+        .filter(|(_, step)| step.unstable.is_none())
+        .filter_map(|(index, step)| {
+            let ScriptStepKind::Perform { action, row, .. } = &step.kind else {
+                return None;
+            };
+            let picks = row.is_empty() && action["target"]["index"].is_u64();
+            picks.then(|| {
+                format!(
+                    "step {} ({}) picks {} by its position, so replay acts on another one if the page gains, loses or reorders such controls. Act through a css: or label: target that matches only it to save it safely.",
+                    index + 1,
+                    step.command,
+                    locator::describe_value(&action["target"])
                 )
             })
         })
@@ -428,9 +463,20 @@ pub fn build(
         .collect();
     if !inline {
         for action in &mut actions {
-            if let Some(options) = action.pointer_mut("/perform/options") {
-                for param in params.0.iter().filter(|param| !param.value.is_empty()) {
-                    replace_value(options, &param.value, &format!("${{{}}}", param.name));
+            for param in params.0.iter().filter(|param| !param.value.is_empty()) {
+                let placeholder = format!("${{{}}}", param.name);
+                if let Some(options) = action.pointer_mut("/perform/options") {
+                    replace_value(options, &param.value, &placeholder);
+                }
+                for line in action
+                    .pointer_mut("/perform/row")
+                    .and_then(Value::as_array_mut)
+                    .into_iter()
+                    .flatten()
+                {
+                    if let Value::String(text) = line {
+                        replace_text(text, &param.value, &placeholder);
+                    }
                 }
             }
         }
@@ -465,6 +511,7 @@ pub fn build(
         warnings: unstable
             .into_iter()
             .map(|warning| format!("unstable {warning}"))
+            .chain(positional_steps(steps, options.from_step))
             .chain(inferred)
             .collect(),
         kept: None,

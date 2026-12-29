@@ -25,6 +25,7 @@ pub mod page_context;
 pub mod proxy;
 pub mod recordings;
 pub mod rest;
+pub mod row;
 pub mod runtime;
 pub mod saved_state;
 pub mod script;

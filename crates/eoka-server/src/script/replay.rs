@@ -13,7 +13,7 @@ use serde_json::json;
 use std::time::Duration;
 use tokio::time::Instant;
 
-use super::locator;
+use super::{locator, Answers};
 use crate::engine::blockers::Remedies;
 
 const TOP_LEVEL: &[&str] = &["name", "params", "target", "actions"];
@@ -34,6 +34,7 @@ pub enum Planned {
         ActionPerformArgs,
         Option<ScriptFrame>,
         Vec<LocatorSpec>,
+        Vec<String>,
         Option<ScriptDialog>,
     ),
 }
@@ -71,9 +72,21 @@ pub struct Plan {
 }
 
 pub type Sent<'a> = Pin<Box<dyn Future<Output = Response> + Send + 'a>>;
+pub type Found<'a> = Pin<Box<dyn Future<Output = Result<LocatorSpec, String>> + Send + 'a>>;
 
 pub trait Driver: Send {
+    fn page(&self) -> Option<eoka::Page>;
+    fn pauses_after(&self, _action: &eoka::Action) -> bool {
+        false
+    }
     fn send(&mut self, request: Request) -> Sent<'_>;
+    fn find_in_row<'a>(
+        &'a mut self,
+        operation_id: &'a str,
+        target: LocatorSpec,
+        row: &'a [String],
+        wait: Duration,
+    ) -> Found<'a>;
 }
 
 impl Planned {
@@ -97,7 +110,7 @@ impl Planned {
                 summary.action = kind;
                 summary.frame = frame.as_ref().map(ScriptFrame::describe);
                 if action.get("target").is_some() {
-                    summary.locator = detail;
+                    summary.locator = detail.map(|detail| locator::in_row(detail, self.row()));
                 } else {
                     summary.detail = detail;
                 }
@@ -141,7 +154,14 @@ impl Planned {
 
     fn fallback(&self) -> &[LocatorSpec] {
         match self {
-            Planned::Perform(_, _, fallback, _) => fallback,
+            Planned::Perform(_, _, fallback, ..) => fallback,
+            Planned::Goto(_) => &[],
+        }
+    }
+
+    fn row(&self) -> &[String] {
+        match self {
+            Planned::Perform(_, _, _, row, _) => row,
             Planned::Goto(_) => &[],
         }
     }
@@ -336,12 +356,16 @@ pub fn plan(
     for (index, action) in config.actions.into_iter().enumerate() {
         steps.push(match action {
             ScriptAction::Goto(action) => goto(action.url, action.operation),
-            ScriptAction::Perform(perform) => Planned::Perform(
-                perform.request,
-                perform.frame,
-                perform.fallback,
-                perform.dialog,
-            ),
+            ScriptAction::Perform(perform) => {
+                let perform = *perform;
+                Planned::Perform(
+                    perform.request,
+                    perform.frame,
+                    perform.fallback,
+                    perform.row,
+                    perform.dialog,
+                )
+            }
             other => return Err(unsupported(index, other.name())),
         });
     }
@@ -425,6 +449,10 @@ fn target_missing(response: &Response) -> bool {
             == Some("target_unavailable")
 }
 
+fn left(deadline: Instant) -> Duration {
+    deadline.saturating_duration_since(Instant::now())
+}
+
 async fn attempt<D: Driver>(
     driver: &mut D,
     planned: &Planned,
@@ -445,6 +473,63 @@ async fn attempt<D: Driver>(
             None,
         ),
     }
+}
+
+async fn attempt_in_row<D: Driver>(
+    driver: &mut D,
+    planned: &Planned,
+    frame_id: Option<&str>,
+    deadline: Instant,
+    timeout_ms: u64,
+) -> (Response, Option<String>) {
+    let refused = |code: &str, message: String| {
+        let mut response = Response::err_detail(ErrorDetail::new(code, message).retryable(false));
+        response.data = Some(json!({"status": OperationStatus::NotDispatched}));
+        (response, None)
+    };
+    let (Ok((Request::ActionPerform(request), operation_id)), Some(target)) =
+        (planned.request(frame_id, Candidate::Only), planned.target())
+    else {
+        return refused("script_invalid", "row needs a step with a target".into());
+    };
+    let target = framed_target(target, frame_id);
+    let wait = Duration::from_millis(planned.missing_target_ms())
+        .min(deadline.saturating_duration_since(Instant::now()));
+    let found = driver
+        .find_in_row(&operation_id, target.clone(), planned.row(), wait)
+        .await
+        .and_then(|found| pin_script_step(&request, &target, &found));
+    match found {
+        Ok(request) => (
+            tokio::time::timeout_at(deadline, driver.send(Request::ActionPerform(request)))
+                .await
+                .unwrap_or_else(|_| timed_out(timeout_ms)),
+            Some(operation_id),
+        ),
+        Err(message) => refused("target_unavailable", message),
+    }
+}
+
+fn framed_target(mut target: LocatorSpec, frame_id: Option<&str>) -> LocatorSpec {
+    if let Some(frame_id) = frame_id.filter(|_| target.frame_id.is_some()) {
+        target.frame_id = Some(frame_id.into());
+    }
+    target
+}
+
+pub fn pin_script_step(
+    request: &ActionPerformArgs,
+    target: &LocatorSpec,
+    found: &LocatorSpec,
+) -> Result<ActionPerformArgs, String> {
+    let value = |value: serde_json::Result<serde_json::Value>| value.map_err(|e| e.to_string());
+    let mut pinned = value(serde_json::to_value(request))?;
+    super::trace::retarget(
+        &mut pinned,
+        &value(serde_json::to_value(target))?,
+        &value(serde_json::to_value(found))?,
+    );
+    serde_json::from_value(pinned).map_err(|error| error.to_string())
 }
 
 fn drift(planned: &Planned, observation: Option<&AgentObservation>) -> Option<String> {
@@ -537,7 +622,11 @@ pub async fn replay<D: Driver>(
         next: None,
         retargeted: Vec::new(),
     };
+    let mut answers = Answers::default();
     for (index, planned) in plan.steps.iter().enumerate() {
+        if let Planned::Perform(request, ..) = planned {
+            answers.before(&request.action, left(deadline)).await;
+        }
         let located = match planned.frame() {
             Some(frame) => Some(locate(driver, frame, planned.deadline(deadline)).await),
             None => None,
@@ -548,7 +637,10 @@ pub async fn replay<D: Driver>(
             located => {
                 let frame_id = located.and_then(Result::ok);
                 let frame_id = frame_id.as_deref();
-                if planned.fallback().is_empty() {
+                answers.begin(driver.page().as_ref(), frame_id).await;
+                if !planned.row().is_empty() {
+                    attempt_in_row(driver, planned, frame_id, deadline, timeout_ms).await
+                } else if planned.fallback().is_empty() {
                     let sent = attempt(
                         driver,
                         planned,
@@ -567,6 +659,8 @@ pub async fn replay<D: Driver>(
                         .chain(planned.fallback().iter().map(Candidate::Fallback))
                         .collect();
                     let mut round = candidates.iter().copied().cycle();
+                    let mut untried = candidates.len();
+                    let mut looked = false;
                     loop {
                         let candidate = round.next().unwrap_or(Candidate::Recorded);
                         let sent =
@@ -586,8 +680,18 @@ pub async fn replay<D: Driver>(
                             }
                             break sent;
                         }
-                        if started.elapsed() >= budget {
+                        untried = untried.saturating_sub(1);
+                        let spent = started.elapsed();
+                        if spent >= budget && untried == 0 {
                             break sent;
+                        }
+                        if !looked {
+                            looked = true;
+                            let limit = budget.saturating_sub(spent).min(left(deadline));
+                            if answers.outstanding(limit).await {
+                                untried = candidates.len();
+                                round = candidates.iter().copied().cycle();
+                            }
                         }
                     }
                 }
@@ -607,9 +711,13 @@ pub async fn replay<D: Driver>(
         {
             result.completed = index + 1;
             if let Some(tab_id) = destination(&response) {
+                answers = Answers::default();
                 driver
                     .send(Request::TabSwitch(eoka_protocol::TabIdArgs { tab_id }))
                     .await;
+            } else if let Planned::Perform(request, ..) = planned {
+                let paused = driver.pauses_after(&request.action);
+                answers.sent(request, paused, left(deadline)).await;
             }
             continue;
         }
