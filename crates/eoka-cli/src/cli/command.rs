@@ -149,7 +149,9 @@ pub enum Command {
     KeyUp(eoka_protocol::HeldKeyArgs),
     #[command(about = "Release every held mouse button and key")]
     ReleaseAllInputs,
-    #[command(about = "Scroll page or element into view")]
+    #[command(
+        about = "Scroll the page (or the box that holds its content) up, down, top or bottom, or an element into view"
+    )]
     Scroll(eoka_protocol::TargetArgs),
     #[command(
         about = "Execute JavaScript and return result",

@@ -3,6 +3,8 @@ function (options, ...nodes) {
     const deadline = performance.now() + options.budget_ms;
     const chrome = 'nav,aside,header,footer,[role=navigation],[role=complementary],[role=banner],[role=contentinfo],[role=search],[role=menu],[role=menubar],[role=dialog]';
     const skipped = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'SVG', 'CANVAS', 'OPTION', 'DATALIST', 'SELECT', 'TEXTAREA']);
+    const gridRoles = new Set(['grid', 'table', 'treegrid']);
+    const cellRoles = new Set(['gridcell', 'cell', 'rowheader', 'columnheader']);
     let truncated = false;
     function* elementChildren(node) {
         for (const child of children(node)) if (child.nodeType === Node.ELEMENT_NODE) yield child;
@@ -64,7 +66,25 @@ function (options, ...nodes) {
         }
         return '';
     }
+    function selects(selector, element) {
+        const root = element.getRootNode();
+        const found = root.querySelectorAll(selector);
+        return found.length === 1 && found[0] === element;
+    }
     function selectorOf(element) {
+        const short = shortSelector(element);
+        if (selects(short, element)) return short;
+        const parts = [];
+        for (let node = element; node && node !== document.documentElement; node = node.parentElement) {
+            const id = `#${CSS.escape(node.id)}`;
+            if (node.id && selects(id, node)) { parts.unshift(id); break; }
+            const tag = CSS.escape(node.localName);
+            const same = [...node.parentNode.children].filter((child) => child.localName === node.localName);
+            parts.unshift(same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(node) + 1})` : tag);
+        }
+        return parts.join(' > ');
+    }
+    function shortSelector(element) {
         const parts = [];
         for (let node = element; node && node.nodeType === Node.ELEMENT_NODE && parts.length < 6; node = node.parentElement) {
             if (node.id && /^[A-Za-z][\w-]*$/.test(node.id)) { parts.unshift(`#${node.id}`); return parts.join(' > '); }
@@ -96,28 +116,29 @@ function (options, ...nodes) {
             return count === 1 ? base : `${base}_${count}`;
         });
     }
-    function cellsOf(row) {
-        return [...row.children].filter((cell) => cell.tagName === 'TD' || cell.tagName === 'TH');
-    }
     const groups = [];
     const fields = {};
-    function tableGroup(table) {
-        const rows = [...table.rows].filter(shown);
+    function readCell(cell) {
+        const links = [...cell.querySelectorAll('a[href]')].filter(shown);
+        return { value: shown(cell) ? clean(text(cell)) : '', link: links.length === 1 ? href(links[0]) : '' };
+    }
+    function tableGroup(table, head) {
+        const headed = head ? [...head.rows].filter(shown) : [];
+        const rows = [...headed, ...[...table.rows].filter(shown)];
         if (rows.length < 2) return;
         const grid = [];
         const anchors = [];
         const widest = Math.max(...rows.map((row) => cellsOf(row).length));
+        const left = rowsLeft(rows);
         rows.forEach((row, y) => {
             grid[y] = grid[y] || [];
             anchors[y] = anchors[y] || [];
             let x = 0;
             for (const cell of cellsOf(row)) {
                 while (grid[y][x] !== undefined) x++;
-                const value = shown(cell) ? clean(text(cell)) : '';
-                const links = [...cell.querySelectorAll('a[href]')].filter(shown);
-                const link = links.length === 1 ? href(links[0]) : '';
+                const { value, link } = readCell(cell);
                 const span = Math.max(1, Math.min(cell.colSpan || 1, widest - x));
-                const down = Math.min(cell.rowSpan || 1, 50);
+                const down = Math.min(cell.rowSpan || left[y], left[y]);
                 for (let dy = 0; dy < down; dy++) {
                     grid[y + dy] = grid[y + dy] || [];
                     anchors[y + dy] = anchors[y + dy] || [];
@@ -129,23 +150,29 @@ function (options, ...nodes) {
         const width = Math.max(...grid.map((row) => row.length));
         if (width < 2) return;
         const counts = grid.map((row) => row.filter((cell) => cell).length);
-        if (counts.filter((count) => count >= Math.max(2, width / 2)).length < Math.max(2, rows.length * 0.6)) return;
+        const named = head || table.tHead?.rows.length || cellsOf(rows[0]).length && cellsOf(rows[0]).every((cell) => cell.tagName === 'TH');
+        if (!named && counts.filter((count) => count >= Math.max(2, width / 2)).length < Math.max(2, rows.length * 0.6)) return;
         const keyed = rows.every((row) => { const cells = cellsOf(row); return cells.length === 2 && cells[0].tagName === 'TH' && cells[1].tagName === 'TD'; });
-        if (keyed || (width === 2 && rows.length <= 40 && rows.every((row) => cellsOf(row)[0]?.tagName === 'TH'))) {
+        if (keyed || (!head && width === 2 && rows.length <= 40 && rows.every((row) => cellsOf(row)[0]?.tagName === 'TH'))) {
             for (let y = 0; y < grid.length; y++) {
                 const key = clean(grid[y][0] || '').replace(/:$/, '');
                 if (key && grid[y][1] && !(key in fields)) fields[key] = grid[y][1];
             }
             return;
         }
-        const headRows = table.tHead ? table.tHead.rows.length : (cellsOf(rows[0]).every((cell) => cell.tagName === 'TH') ? 1 : 0);
-        const header = headRows ? grid[headRows - 1] : [];
+        const headRows = head ? headed.length : table.tHead ? table.tHead.rows.length : (cellsOf(rows[0]).every((cell) => cell.tagName === 'TH') ? 1 : 0);
+        let lastNamed = headRows - 1;
+        while (lastNamed > 0 && !grid[lastNamed]?.some((name) => name)) lastNamed--;
+        const header = headRows ? grid[lastNamed] : [];
         const body = grid.slice(headRows).map((row) => Array.from({ length: width }, (_, i) => row[i] || ''));
         const bodyLinks = anchors.slice(headRows).map((row) => Array.from({ length: width }, (_, i) => (row && row[i]) || ''));
-        const names = Array.from({ length: width }, (_, i) => header[i] || `column_${i + 1}`);
+        tabulate(table, Array.from({ length: width }, (_, i) => header[i]), body, bodyLinks);
+    }
+    function tabulate(element, header, body, bodyLinks, unseen = {}) {
+        const names = Array.from(header, (name, i) => name || `column_${i + 1}`);
         const columns = [];
         const pick = [];
-        for (let i = 0; i < width; i++) {
+        for (let i = 0; i < names.length; i++) {
             if (body.every((row) => !row[i])) continue;
             columns.push(names[i]);
             pick.push((row, r) => row[i]);
@@ -156,7 +183,79 @@ function (options, ...nodes) {
             }
         }
         const filled = body.filter((row) => row.some((cell) => cell));
-        groups.push({ element: table, kind: 'table', columns, rows: body.map((row, r) => pick.map((get) => get(row, r))).filter((row) => row.some((cell) => cell)), score: filled.length * columns.length * 2 });
+        groups.push({ element, kind: 'table', lines: () => [...element.rows], ...unseen, columns, rows: body.map((row, r) => pick.map((get) => get(row, r))).filter((row) => row.some((cell) => cell)), score: filled.length * columns.length * 2 });
+    }
+    function* owned(node, wanted) {
+        for (const child of elementChildren(node)) {
+            const role = child.getAttribute('role');
+            if (wanted(role)) yield child;
+            else if (child.tagName !== 'TABLE' && !skipped.has(child.tagName.toUpperCase()) && !gridRoles.has(role) && !child.hidden && child.getAttribute('aria-hidden') !== 'true') yield* owned(child, wanted);
+        }
+    }
+    function gridLines(grid) {
+        const lines = [];
+        const byIndex = new Map();
+        for (const row of owned(grid, (role) => role === 'row')) {
+            if (performance.now() > deadline) { truncated = true; break; }
+            if (!shown(row)) continue;
+            const cells = new Map();
+            let next = 1;
+            let header = true;
+            for (const cell of owned(row, (role) => cellRoles.has(role))) {
+                const given = Number(cell.getAttribute('aria-colindex'));
+                while (cells.has(next)) next++;
+                const column = given > 0 && !cells.has(given) ? given : next;
+                const span = Number(cell.getAttribute('aria-colspan')) || 1;
+                cells.set(column, { ...readCell(cell), span, down: Number(cell.getAttribute('aria-rowspan')) || 1 });
+                next = column + span;
+                if (cell.getAttribute('role') !== 'columnheader') header = false;
+            }
+            if (!cells.size) continue;
+            const index = Number(row.getAttribute('aria-rowindex')) || 0;
+            if (index && !byIndex.has(index)) byIndex.set(index, []);
+            const peers = byIndex.get(index) || [];
+            const rest = peers.find((line) => line.header === header && [...cells.keys()].every((column) => !line.cells.has(column)));
+            if (rest) {
+                for (const [column, cell] of cells) rest.cells.set(column, cell);
+                continue;
+            }
+            const line = { index, header, cells };
+            lines.push(line);
+            peers.push(line);
+        }
+        return lines;
+    }
+    function gridGroup(grid) {
+        const lines = gridLines(grid);
+        const columns = [...new Set(lines.flatMap((line) => [...line.cells.keys()]))].sort((a, b) => a - b);
+        if (columns.length < 2) return false;
+        const start = Math.max(0, lines.findIndex((line) => line.header));
+        const end = start + lines.slice(start).findIndex((line) => !line.header);
+        const heads = lines.slice(start, end < start ? lines.length : end);
+        const body = lines.filter((line) => !heads.includes(line));
+        if (new Set(body.map((line) => line.index || null)).size === body.length) body.sort((a, b) => a.index - b.index);
+        function across(line) {
+            let held = null;
+            let until = 0;
+            return columns.map((column) => {
+                const cell = line.cells.get(column);
+                if (cell) { held = cell; until = column + cell.span; }
+                return column < until ? held : null;
+            });
+        }
+        const hanging = columns.map(() => ({ cell: null, left: 0 }));
+        const cells = body.map((line) => across(line).map((cell, i) => {
+            if (cell) hanging[i] = { cell, left: cell.down };
+            return hanging[i].left-- > 0 ? hanging[i].cell : null;
+        }));
+        if (!cells.some((row) => row.some((cell) => cell?.value))) return true;
+        const names = heads.map(across);
+        const header = columns.map((_, i) => names.findLast((row) => row[i]?.value)?.[i].value);
+        const unread = Math.max(0, Number(grid.getAttribute('aria-rowcount')) - lines.length) || 0;
+        const partial = Number(grid.getAttribute('aria-colcount')) > columns.length;
+        const drawn = () => unread ? [] : [...owned(grid, (role) => role === 'row')];
+        tabulate(grid, header, cells.map((row) => row.map((cell) => cell?.value || '')), cells.map((row) => row.map((cell) => cell?.link || '')), { unread, partial, lines: drawn });
+        return true;
     }
     function leaves(item, index, out, path, depth) {
         const ordinals = new Map();
@@ -258,7 +357,18 @@ function (options, ...nodes) {
         const rows = items.map((values) => keys.map(([key]) => values.get(key)?.value || ''));
         const length = rows.reduce((sum, row) => sum + row.join('').length, 0) / rows.length;
         const linkOnly = keys.length <= 2 && keys.some(([, entry]) => entry.name.endsWith(' url'));
-        groups.push({ element: container, kind: 'list', columns, rows, score: rows.length * Math.min(columns.length, 6) * Math.sqrt(Math.min(length, 400)) / (linkOnly ? 3 : 1) });
+        const constants = [...constant].filter((key) => !key.includes('@')).map((key) => items.find((values) => values.has(key)).get(key).value);
+        groups.push({ element: container, kind: 'list', constants, lines: () => members.map(([first]) => first), columns, rows, score: rows.length * Math.min(columns.length, 6) * Math.sqrt(Math.min(length, 400)) / (linkOnly ? 3 : 1) });
+    }
+    function alike(child, model) {
+        if (child.tagName !== model.tagName) return false;
+        const names = stableClasses(model).split('.').filter(Boolean);
+        const shape = (element) => new Set([...elementChildren(element)].map(signature));
+        const own = shape(child);
+        const wanted = shape(model);
+        const shared = [...own].filter((part) => wanted.has(part)).length;
+        if (!names.length) return shared > 0 && shared === own.size && shared === wanted.size;
+        return names.some((name) => child.classList.contains(name)) && shared * 2 >= Math.max(own.size, wanted.size);
     }
     function repeated(container) {
         const children = [...elementChildren(container)].filter((child) => !skipped.has(child.tagName.toUpperCase()) && shown(child));
@@ -273,28 +383,101 @@ function (options, ...nodes) {
         const most = Math.max(...counts.values());
         if (most < 3) return;
         const lead = [...counts].filter(([, count]) => count >= most * 0.8).sort((a, b) => first.get(a[0]) - first.get(b[0]))[0][0];
-        const leaders = children.filter((child) => signature(child) === lead);
+        const model = children[first.get(lead)];
+        const kin = new Map([[lead, true]]);
+        function leads(child) {
+            const own = signature(child);
+            if (!kin.has(own)) kin.set(own, alike(child, model));
+            return kin.get(own);
+        }
+        const leaders = children.filter(leads);
         if (leaders.length < children.length * 0.3) return;
         const members = [];
         let current = null;
         for (const child of children) {
-            if (signature(child) === lead) { current = [child]; members.push(current); continue; }
+            if (leads(child)) { current = [child]; members.push(current); continue; }
             if (current && current.length < 4) current.push(child);
         }
-        const textful = members.filter((chunk) => chunk.some((element) => clean(element.textContent).length));
+        const textful = members.filter((chunk) => chunk.some((element) => clean(element.textContent).length || rootOf(element)));
         if (textful.length < 3) return;
-        if (members.every((chunk) => chunk.every((element) => element.children.length === 0)) && container.tagName !== 'UL' && container.tagName !== 'OL') return;
+        if (members.every((chunk) => chunk.every((element) => element.children.length === 0 && !rootOf(element))) && container.tagName !== 'UL' && container.tagName !== 'OL') return;
         listGroup(container, members);
+    }
+    function scrollerOf(element) {
+        const page = document.scrollingElement || document.documentElement;
+        for (let node = element; node && node !== page && node !== document.body; node = node.parentElement || node.getRootNode().host) {
+            if (node.scrollHeight > node.clientHeight + 1 && /auto|scroll|hidden/.test(getComputedStyle(node).overflowY)) return node;
+        }
+        return page;
+    }
+    function extent(boxes) {
+        return { top: Math.min(...boxes.map((box) => box.top)), bottom: Math.max(...boxes.map((box) => box.bottom)) };
+    }
+    function sized(element) {
+        const { height, minHeight, paddingTop, paddingBottom } = element.style;
+        return [height, minHeight, paddingTop, paddingBottom].some((value) => /[1-9][\d.]*px\)?$/.test(value));
+    }
+    function leavesRoom(lines) {
+        const filled = (element) => element.textContent.trim() || rootOf(element) || element.matches('img,svg,canvas,video,iframe,input') || element.querySelector('img,svg,canvas,video,iframe,input');
+        const drawn = lines.filter((line) => line.textContent.trim() && shown(line));
+        const siblings = new Map();
+        for (const line of drawn) {
+            const together = siblings.get(line.parentElement);
+            if (together) together.push(line);
+            else siblings.set(line.parentElement, [line]);
+        }
+        const [container, rows] = [...siblings].sort((a, b) => b[1].length - a[1].length)[0] || [null, []];
+        if (rows.length < 3) return false;
+        const scroller = scrollerOf(container);
+        const boxed = scroller !== document.scrollingElement;
+        const height = boxed ? scroller.clientHeight : innerHeight;
+        const top = boxed ? scroller.getBoundingClientRect().top + scroller.clientTop : 0;
+        let content = extent(rows.map((row) => row.getBoundingClientRect()));
+        const slack = Math.max(60, (content.bottom - content.top) / rows.length);
+        function beyond(boxes) {
+            if (!boxes.length) return false;
+            const reach = extent([content, ...boxes]);
+            const from = Math.max(reach.top, top);
+            const to = Math.min(reach.bottom, top + height);
+            const inView = to > from;
+            if (inView && (content.top > from + slack || content.bottom < to - slack)) return false;
+            return Math.max(content.top - reach.top, reach.bottom - content.bottom) > height * (inView ? 0.5 : 2);
+        }
+        const own = new Set(rows);
+        let inner = null;
+        for (let node = container, climbed = 0; node && node !== document.body && climbed < 6; inner = node, node = node.parentElement, climbed++) {
+            const spacers = [];
+            const others = [];
+            for (const child of node.children) {
+                if (child === inner || own.has(child) || !child.offsetHeight) continue;
+                const box = child.getBoundingClientRect();
+                if (filled(child)) others.push(box);
+                else if ((sized(child) || [...child.children].some(sized)) && (!climbed || boxed || box.top < content.bottom && box.bottom > content.top)) spacers.push(box);
+            }
+            if (beyond(spacers)) return true;
+            if (node === scroller) break;
+            content = extent([content, ...others]);
+            if (sized(node) && beyond([node.getBoundingClientRect()])) return true;
+        }
+        return false;
     }
     ignoreVisibility = !shown(document.body || document.documentElement);
     let scope;
     try { scope = options.selector ? document.querySelector(options.selector) : document.body || document.documentElement; } catch { return { found: false, invalid_selector: true, groups: [], fields: {}, structured: [], truncated: false }; }
     if (!scope) return { found: false, groups: [], fields: {}, structured: [], truncated: false };
     const all = [scope, ...walk(scope)];
+    const tables = options.selector ? [...document.querySelectorAll('table')] : all.filter((element) => element.tagName === 'TABLE');
+    const heads = splitHeads(tables.filter(shown));
+    const spent = new Set(heads.values());
     for (const element of all) {
         if (performance.now() > deadline) { truncated = true; break; }
+        if (spent.has(element)) continue;
         if (element !== scope && inChrome(element)) continue;
-        if (element.tagName === 'TABLE') { if (shown(element)) tableGroup(element); continue; }
+        if (element.tagName === 'TABLE') { if (shown(element)) tableGroup(element, heads.get(element)); continue; }
+        if (gridRoles.has(element.getAttribute('role')) && shown(element) && gridGroup(element)) {
+            for (const inner of walk(element)) spent.add(inner);
+            continue;
+        }
         if (element.tagName === 'TR' || element.tagName === 'TBODY' && groups.some((group) => group.element === element.parentElement)) continue;
         if (!shown(element)) continue;
         repeated(element);
@@ -334,8 +517,10 @@ function (options, ...nodes) {
         found: true,
         groups: chosen.map((group) => {
             const rows = group.rows.slice(0, options.max_rows);
-            if (group.rows.length > rows.length) truncated = true;
-            return { kind: group.kind, name: label(group.element), selector: selectorOf(group.element), count: group.rows.length, columns: group.columns, rows };
+            const count = group.rows.length + (group.unread || 0);
+            const partial = group.partial || count <= rows.length && leavesRoom(group.lines());
+            if (count > rows.length || partial) truncated = true;
+            return { kind: group.kind, partial, constants: group.constants || [], name: label(group.element), selector: selectorOf(group.element), count, columns: group.columns, rows };
         }),
         fields,
         structured: fitted(structured),
