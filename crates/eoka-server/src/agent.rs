@@ -271,6 +271,9 @@ async fn with_fallbacks(
     let Some(element) = element.filter(|_| !settled) else {
         return Some(replayable);
     };
+    if let Some(exact) = script::exact(page, &element, &replayable.locator).await {
+        replayable.locator = exact;
+    }
     let role = match &replayable.locator.query {
         LocatorQuery::Role {
             role,

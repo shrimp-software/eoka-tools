@@ -541,3 +541,197 @@ fn a_step_saved_by_position_says_so_and_still_runs() {
     assert_eq!(replayed["completed"], 2, "{replayed}");
     assert_eq!(deleted(&session), "bottom");
 }
+
+const REQUESTS: &str = r#"<html><head><title>Requests</title></head><body>
+<h1>Request from Ava</h1><button id=ok>Approve</button><p id=log></p>
+<script>
+const waiting = ["Ava", "Bob", "Cy"], done = [];
+fetch("/forever");
+ok.onclick = async () => {
+  const name = waiting[0];
+  await fetch("/slow", { method: "POST" });
+  done.push(name);
+  log.textContent = `Approved ${done.join(", ")}`;
+  waiting.shift();
+  document.querySelector("h1").textContent = `Request from ${waiting[0]}`;
+};
+</script></body></html>"#;
+
+const ORDER: &str = r#"<html><head><title>Order</title></head><body>
+<h1>Your basket</h1><button id=next>Next</button><p id=out></p>
+<script>
+let step = 1, checks = 0;
+next.onclick = async () => {
+  if (step === 2) { out.textContent = `Ordered after ${checks} check`; return; }
+  checks += 1;
+  out.textContent = "Checking";
+  await fetch("/slow", { method: "POST" });
+  step = 2;
+  next.textContent = "Place order";
+};
+</script></body></html>"#;
+
+const REPORTS: &str = r#"<html><head><title>Reports</title></head><body>
+<h1>Reports</h1><a href="/report/7" target=_blank>Open report</a>
+<button onclick="out.textContent='Approved all reports'">Approve</button><p id=out></p></body></html>"#;
+
+const REPORT: &str = r#"<html><head><title>Report 7</title></head><body>
+<h1>Report 7</h1><button onclick="out.textContent='Approved report 7'">Approve</button><p id=out></p></body></html>"#;
+
+const ANSWERED_LATE: std::time::Duration = std::time::Duration::from_millis(1500);
+
+fn office(path: &str) -> Option<Reply> {
+    match path {
+        "/requests" => Reply::html(REQUESTS),
+        "/order" => Reply::html(ORDER),
+        "/reports" => Reply::html(REPORTS),
+        "/report/7" => Reply::html(REPORT),
+        "/slow" => {
+            std::thread::sleep(ANSWERED_LATE);
+            Reply::html("done")
+        }
+        "/forever" => None,
+        _ => Reply::not_found(),
+    }
+}
+
+fn explore(session: &Session, name: &str) {
+    let view = session.run(&["view"]);
+    let step = json!({
+        "action": {"kind": "click", "target": target(&view, name)},
+        "mode": "explore"
+    });
+    session.output(&["step", &step.to_string()]);
+}
+
+fn expecting_text(session: &Session, name: &str, text: &str) {
+    let view = session.run(&["view"]);
+    let expect = json!({"kind": "visible", "target": format!("text:{text}")}).to_string();
+    session.run(&["--expect", &expect, "click", &target(&view, name)]);
+}
+
+#[test]
+#[ignore = "requires Chrome; a click recorded without an expectation waits for the server's answer"]
+fn a_click_without_an_expectation_replays_its_answer_before_the_next_step() {
+    let session = Session::agent("script-answers");
+    let site = Site::start(office);
+    session.run(&["open", &site.url("/requests")]);
+    explore(&session, "Approve");
+    session.run(&["wait", "--text", "Request from Bob"]);
+    explore(&session, "Approve");
+    session.run(&["wait", "--text", "Request from Cy"]);
+    session.run(&["script", "save", "--name", "Approvals"]);
+    let replayed = session.run(&["script", "run", "approvals", "--fast"]);
+    assert_eq!(replayed["completed"], 3, "{replayed}");
+    assert_eq!(
+        session.run(&["eval", "log.textContent"]),
+        "Approved Ava, Bob"
+    );
+}
+
+#[test]
+#[ignore = "requires Chrome; a fallback locator waits for the server's answer"]
+fn a_fallback_is_not_tried_on_the_page_that_is_about_to_change() {
+    let session = Session::agent("script-early-fallback");
+    let site = Site::start(office);
+    session.run(&["open", &site.url("/order")]);
+    expecting_text(&session, "Next", "Checking");
+    session.run(&["wait", "--text", "Place order"]);
+    expecting_text(&session, "Place order", "Ordered");
+    session.run(&["script", "save", "--name", "Order"]);
+    let yaml = std::fs::read_to_string(session.state_dir().join("scripts/order.yaml")).unwrap();
+    assert!(yaml.contains("css:#next"), "{yaml}");
+    let replayed = session.run(&["script", "run", "order", "--fast"]);
+    assert_eq!(replayed["completed"], 3, "{replayed}");
+    assert!(replayed.get("retargeted").is_none(), "{replayed}");
+    assert_eq!(
+        session.run(&["eval", "out.textContent"]),
+        "Ordered after 1 check"
+    );
+}
+
+fn tab_titled(session: &Session, title: &str) -> String {
+    let tabs = session.run(&["tab", "list"]);
+    let listed = tabs.as_str().unwrap();
+    let line = listed.lines().find(|line| line.ends_with(title)).unwrap();
+    line.split(['[', ']']).nth(1).unwrap().to_owned()
+}
+
+#[test]
+#[ignore = "requires Chrome; replays work in a tab that a click opened"]
+fn work_in_a_tab_a_click_opened_replays_in_that_tab() {
+    let session = Session::agent("script-new-tab");
+    let site = Site::start(office);
+    session.run(&["open", &site.url("/reports")]);
+    explore(&session, "Open report");
+    session.run(&["tab", "switch", &tab_titled(&session, "Report 7")]);
+    expecting_text(&session, "Approve", "Approved report 7");
+    session.run(&["script", "save", "--name", "Report"]);
+    let yaml = std::fs::read_to_string(session.state_dir().join("scripts/report.yaml")).unwrap();
+    assert!(yaml.contains("destination: new_tab"), "{yaml}");
+
+    session.run(&["tab", "switch", &tab_titled(&session, "Reports")]);
+    let replayed = session.run(&["script", "run", "report", "--fast"]);
+    assert_eq!(replayed["completed"], 3, "{replayed}");
+    assert_eq!(
+        session.run(&["eval", "out.textContent"]),
+        "Approved report 7"
+    );
+    session.run(&["tab", "switch", &tab_titled(&session, "Reports")]);
+    assert_eq!(session.run(&["eval", "out.textContent"]), "");
+}
+
+#[test]
+#[ignore = "requires Chrome; refuses to save steps replay would run in the wrong tab"]
+fn a_step_in_a_tab_no_step_leads_to_is_not_saved() {
+    let session = Session::agent("script-stranded");
+    let site = Site::start(office);
+    session.run(&["open", &site.url("/reports")]);
+    session.run(&["tab", "new", &site.url("/report/7")]);
+    expecting_text(&session, "Approve", "Approved report 7");
+    session.run(&["tab", "switch", &tab_titled(&session, "Reports")]);
+    expecting_text(&session, "Approve", "Approved all reports");
+    let (output, refused, _) = session.output(&["script", "save", "--name", "Mixed"]);
+    assert!(!output.status.success(), "{refused}");
+    assert_eq!(refused["error_detail"]["code"], "script_not_saved");
+    assert!(
+        refused.to_string().contains("step 4 ran in another tab"),
+        "{refused}"
+    );
+    let saved = session.run(&["script", "save", "--name", "Mixed", "--allow-unstable"]);
+    assert!(
+        saved["warnings"]
+            .to_string()
+            .contains("step 4 ran in another tab"),
+        "{saved}"
+    );
+    session.run(&["script", "save", "--name", "Tail", "--from-step", "4"]);
+}
+
+const LETTER: &str = r#"<html><head><title>Letter</title></head><body>
+<h1>Letter</h1><p>
+<script>
+const renamed = localStorage.renamed ? " and send to customer" : "";
+document.write(`<button id=${renamed ? "send" : "keep"} onclick="out.textContent=this.textContent">Save${renamed}</button>`);
+</script></p><p id=out></p></body></html>"#;
+
+#[test]
+#[ignore = "requires Chrome; a saved name matches only the whole name"]
+fn a_saved_name_does_not_press_a_button_whose_name_only_contains_it() {
+    let session = Session::agent("script-exact-name");
+    let site = Site::start(|path| (path == "/letter").then(|| Reply::html(LETTER)).flatten());
+    session.run(&["open", &site.url("/letter")]);
+    let expect = json!({"kind": "text", "target": "css:#out", "value": "Save", "contains": true})
+        .to_string();
+    let view = session.run(&["view"]);
+    session.run(&["--expect", &expect, "click", &target(&view, "Save")]);
+    session.run(&["script", "save", "--name", "Letter"]);
+    let replayed = session.run(&["script", "run", "letter", "--fast"]);
+    assert_eq!(replayed["completed"], 2, "{replayed}");
+
+    session.run(&["eval", "localStorage.renamed = 1"]);
+    let (output, stopped, _) = session.output(&["script", "run", "letter", "--fast"]);
+    assert!(!output.status.success(), "{stopped}");
+    assert_eq!(stopped["error_detail"]["code"], "script_step_failed");
+    assert_eq!(session.run(&["eval", "out.textContent"]), "");
+}

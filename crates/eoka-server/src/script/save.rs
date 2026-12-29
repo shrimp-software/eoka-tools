@@ -255,7 +255,11 @@ fn without_secrets(address: &str, params: &mut Params) -> String {
 
 fn one_line(locator: &Value) -> Value {
     match serde_json::from_value::<eoka::LocatorSpec>(locator.clone()) {
-        Ok(spec) if spec.frame_id.is_none() && spec.index.is_none() => {
+        Ok(spec)
+            if spec.frame_id.is_none()
+                && spec.index.is_none()
+                && spec.to_string().parse().ok().as_ref() == Some(&spec) =>
+        {
             Value::String(spec.to_string())
         }
         _ => {

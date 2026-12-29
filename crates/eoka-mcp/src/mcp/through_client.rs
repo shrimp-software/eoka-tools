@@ -781,7 +781,7 @@ async fn mcp_steps_are_saved_as_a_script_and_replayed_with_new_values() {
     assert_eq!(steps[1]["command"], "fill");
     assert_eq!(
         steps[1]["action"]["target"]["query"],
-        json!({"kind": "role", "role": "textbox", "name": "Name", "exact": false})
+        json!({"kind": "role", "role": "textbox", "name": "Name", "exact": true})
     );
     let saved = data(&done(&client, "script_save", json!({"name": "join"})).await);
     assert_eq!(saved["params"], json!(["name"]), "{saved}");
@@ -823,7 +823,8 @@ async fn mcp_steps_are_saved_as_a_script_and_replayed_with_new_values() {
     let broken: String = broken
         .lines()
         .filter(|line| {
-            listing = *line == "    fallback:" || (listing && line.starts_with("    - "));
+            listing = *line == "    fallback:"
+                || (listing && (line.starts_with("    - ") || line.starts_with("      ")));
             !listing
         })
         .map(|line| format!("{line}\n"))

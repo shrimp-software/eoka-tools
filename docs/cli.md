@@ -282,6 +282,11 @@ element, recorded when the step ran: its test id (`data-testid`, `data-test`,
 placeholder, and its label or text. A fallback is kept only when it matched that
 element and nothing else.
 
+A target taken from a `view` is saved with `exact: true` when, as the step ran,
+its whole name found that control and nothing else, and so are its label and text
+fallbacks. "Save" then never presses "Save and send". Other names, and scripts
+saved earlier, match any control whose name contains the text.
+
 ```yaml
 - perform:
     action:
@@ -320,6 +325,18 @@ with `exploratory: true` on its `perform`, and replay (both `script run` and
 eoka-runner) only checks that it was sent. Both kinds are listed as warnings
 when the file is saved; add an `expect` to verify them.
 
+After such a step, and before a key press that follows typing, replay waits
+until the requests that the step caused are answered, at most 5 s. Requests that
+the page repeats or keeps open by itself (polls, long polls, streams) do not
+count.
+
+A `tab switch` to the tab that the last exploratory step opened saves that step
+with the new tab's URL as its `expect` and `destination: new_tab`, so replay
+moves there too. A step in a tab that no step leads to is refused, because replay
+would run it in the earlier tab: repeat the click that opens the tab with an
+`expect`, save from the first step in that tab with `--from-step`, or save it
+anyway with `--allow-unstable`.
+
 `script run FILE --param NAME=VALUE` (or a kept script's name) checks the whole script first: every required
 param must be given. With no session running it starts one. A file holding
 only `goto` and `perform` steps (what `script save` writes) is replayed step by
@@ -333,10 +350,12 @@ matching iframe and sends the action with that iframe's current frame ID; if
 none appears the step fails with `frame_not_found`, naming the address and the
 iframes on the page. When a step has fallbacks, replay tries its target and then
 each fallback, 500 ms at a time, until one matches or the step's
-`missing_target_ms` (5 s) runs out. A step that ran on a fallback is listed in
-`retargeted` (step, recorded and used target): the page changed, so update the
-script. When nothing matched, the step fails with `target_unavailable`, naming
-every target it tried and the controls of the same role on the page now.
+`missing_target_ms` (5 s) runs out. While the page still waits for an answer, it
+does not try a fallback, because the old page's control could match. A step that
+ran on a fallback is listed in `retargeted` (step, recorded and used target):
+the page changed, so update the script. When nothing matched, the step fails
+with `target_unavailable`, naming every target it tried and the controls of the
+same role on the page now.
 At the first step that is not verified it stops and reports
 `failed_step` (index, action, locator, frame, operation ID, status, error and the
 operation record), `completed`, the `remaining` steps and a fresh `view`

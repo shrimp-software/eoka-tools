@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 
-use eoka::{Action, ActionOptions, Expectation};
+use eoka::{Action, ActionOptions, Destination, Expectation};
 use eoka_protocol::{
     rebind_script_frame, script_frame_ids, FrameSummary, ScriptDialog, ScriptFrame, ScriptStep,
     ScriptStepKind, ScriptTrace, ScriptTraceStep, SCRIPT_FRAME_MARKER, SCRIPT_MAX_STEPS,
@@ -39,6 +39,10 @@ pub struct Recorder {
     hastened: std::collections::HashSet<String>,
     placed: std::collections::HashMap<String, Origin>,
     unverified: VecDeque<LeftOut>,
+    tab: Option<String>,
+    tabs_before: Vec<String>,
+    moving_to: Option<String>,
+    stranded: VecDeque<usize>,
 }
 
 struct LeftOut {
@@ -221,6 +225,9 @@ impl Recorder {
         self.hastened.clear();
         self.placed.clear();
         self.unverified.clear();
+        self.tab = None;
+        self.moving_to = None;
+        self.stranded.clear();
         cleared
     }
 
@@ -266,13 +273,13 @@ impl Recorder {
         action: &Action,
         options: &ActionOptions,
         frames: &[FrameSummary],
-    ) {
+    ) -> bool {
         self.awaiting = None;
         let dialog = self.answers.remove(operation_id);
         let action = self.as_asked(operation_id, action);
         let placed = self.placed.remove(operation_id);
         let origin = placed.as_ref().or(origin);
-        self.store(origin, &action, options, frames, false, dialog);
+        self.store(origin, &action, options, frames, false, dialog)
     }
 
     pub fn record_unverified(
@@ -283,15 +290,53 @@ impl Recorder {
         action: &Action,
         options: &ActionOptions,
         frames: &[FrameSummary],
-    ) {
+    ) -> bool {
         self.awaiting = None;
         let dialog = self.answers.remove(operation_id);
         let action = self.as_asked(operation_id, action);
         let placed = self.placed.remove(operation_id);
         let origin = placed.as_ref().or(origin);
-        if self.store(origin, &action, options, frames, true, dialog) {
+        let stored = self.store(origin, &action, options, frames, true, dialog);
+        if stored {
             self.awaiting = Some(target_id.to_owned());
         }
+        stored
+    }
+
+    pub fn ran_in(&mut self, tab: &str, destination: Option<&str>, tabs_before: Vec<String>) {
+        let loads = match self.steps.back().map(|step| &step.kind) {
+            Some(ScriptStepKind::Perform { action, .. }) => action["kind"] == "navigate",
+            Some(ScriptStepKind::Goto { .. }) | None => true,
+        };
+        if !loads && self.tab.as_deref().is_some_and(|current| current != tab) {
+            self.stranded.push_back(self.dropped + self.steps.len());
+        }
+        self.tab = Some(destination.unwrap_or(tab).to_owned());
+        self.tabs_before = tabs_before;
+        self.moving_to = None;
+    }
+
+    pub fn switched(&mut self, tab: &str, opened: &[String]) {
+        let unverified = self.steps.back().is_some_and(|step| step.unverified);
+        let opened_by_last = |id: &String| id == tab && !self.tabs_before.contains(id);
+        let moved = unverified && opened.iter().any(opened_by_last);
+        self.moving_to = moved.then(|| tab.to_owned());
+        self.awaiting.clone_from(&self.moving_to);
+    }
+
+    pub fn tab(&self) -> Option<&str> {
+        self.tab.as_deref()
+    }
+
+    pub fn stranded(&self, from_step: usize) -> Vec<String> {
+        self.stranded
+            .iter()
+            .filter_map(|step| step.checked_sub(self.dropped))
+            .filter(|step| *step > from_step.max(1))
+            .map(|step| {
+                format!("step {step} ran in another tab than the step before it, and no step leads there")
+            })
+            .collect()
     }
 
     pub fn leave_out(&mut self, origin: Option<&Origin>, action: &Action, code: &str) {
@@ -340,6 +385,7 @@ impl Recorder {
         if self.awaiting.is_none() || !url.starts_with("http") {
             return;
         }
+        let new_tab = self.moving_to.take();
         let Some(ScriptStep {
             page_url: Some(before),
             kind: ScriptStepKind::Perform { options, .. },
@@ -350,7 +396,7 @@ impl Recorder {
             return;
         };
         let reached = without_query(url);
-        if reached == without_query(before) {
+        if new_tab.is_none() && reached == without_query(before) {
             return;
         }
         options["expect"] = serde_json::to_value(Expectation::Url {
@@ -358,6 +404,10 @@ impl Recorder {
             matching: eoka::TextMatch::Contains,
         })
         .unwrap_or_default();
+        if new_tab.is_some() {
+            options["destination"] = json!(Destination::NewTab);
+            self.tab = new_tab;
+        }
         self.awaiting = None;
     }
 

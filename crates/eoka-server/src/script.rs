@@ -1,3 +1,4 @@
+mod answers;
 mod fallback;
 mod fast;
 pub mod library;
@@ -16,7 +17,8 @@ use serde_json::Value;
 
 use crate::engine::blockers::Remedies;
 
-pub use fallback::collect as fallbacks;
+pub use answers::Answers;
+pub use fallback::{collect as fallbacks, exact};
 pub use fast::{hasten, types_fast, AFTER_TYPING};
 pub use locator::{describe, describe_value, in_row, replayable, summary, Control, Replayable};
 pub use replay::{pin_script_step, plan, replay, Driver, Found, Plan, Planned, Refusal, Sent};
@@ -49,8 +51,18 @@ pub fn answer(recorder: &std::sync::Mutex<Recorder>, cmd: &str, args: &Value) ->
                 Err(_) if args.is_null() => ScriptSaveArgs::default(),
                 Err(error) => return Some(Err(refused("invalid_input", error.to_string()))),
             };
-            save(&recorder.steps(), &options, Remedies::new(None))
+            let remedies = Remedies::new(None);
+            let stranded = recorder.stranded(options.from_step);
+            save(&recorder.steps(), &options, remedies)
+                .and_then(|saved| {
+                    if stranded.is_empty() || options.allow_unstable {
+                        Ok(saved)
+                    } else {
+                        Err(stranded_steps(&stranded, remedies))
+                    }
+                })
                 .map(|mut saved| {
+                    saved.warnings.extend(stranded.clone());
                     saved.warnings.extend(recorder.left_out(options.from_step));
                     saved
                 })
@@ -68,6 +80,15 @@ pub fn answer(recorder: &std::sync::Mutex<Recorder>, cmd: &str, args: &Value) ->
         }
         _ => return None,
     })
+}
+
+fn stranded_steps(stranded: &[String], remedies: Remedies) -> String {
+    format!(
+        "Replay would run these steps in the wrong tab:\n  {}\nRepeat the click that opens the tab with an expectation that only the new tab meets, such as its URL, then the steps after it, and save again; or save from the first step in that tab with {}. {} saves them anyway.",
+        stranded.join("\n  "),
+        remedies.option("from_step"),
+        remedies.option("allow_unstable"),
+    )
 }
 
 pub fn source(run: &eoka_protocol::ScriptRunArgs) -> Result<String, String> {

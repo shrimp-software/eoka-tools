@@ -13,7 +13,7 @@ use serde_json::json;
 use std::time::Duration;
 use tokio::time::Instant;
 
-use super::locator;
+use super::{locator, Answers};
 use crate::engine::blockers::Remedies;
 
 const TOP_LEVEL: &[&str] = &["name", "params", "target", "actions"];
@@ -75,6 +75,10 @@ pub type Sent<'a> = Pin<Box<dyn Future<Output = Response> + Send + 'a>>;
 pub type Found<'a> = Pin<Box<dyn Future<Output = Result<LocatorSpec, String>> + Send + 'a>>;
 
 pub trait Driver: Send {
+    fn page(&self) -> Option<eoka::Page>;
+    fn pauses_after(&self, _action: &eoka::Action) -> bool {
+        false
+    }
     fn send(&mut self, request: Request) -> Sent<'_>;
     fn find_in_row<'a>(
         &'a mut self,
@@ -445,6 +449,10 @@ fn target_missing(response: &Response) -> bool {
             == Some("target_unavailable")
 }
 
+fn left(deadline: Instant) -> Duration {
+    deadline.saturating_duration_since(Instant::now())
+}
+
 async fn attempt<D: Driver>(
     driver: &mut D,
     planned: &Planned,
@@ -614,7 +622,11 @@ pub async fn replay<D: Driver>(
         next: None,
         retargeted: Vec::new(),
     };
+    let mut answers = Answers::default();
     for (index, planned) in plan.steps.iter().enumerate() {
+        if let Planned::Perform(request, ..) = planned {
+            answers.before(&request.action, left(deadline)).await;
+        }
         let located = match planned.frame() {
             Some(frame) => Some(locate(driver, frame, planned.deadline(deadline)).await),
             None => None,
@@ -625,6 +637,7 @@ pub async fn replay<D: Driver>(
             located => {
                 let frame_id = located.and_then(Result::ok);
                 let frame_id = frame_id.as_deref();
+                answers.begin(driver.page().as_ref(), frame_id).await;
                 if !planned.row().is_empty() {
                     attempt_in_row(driver, planned, frame_id, deadline, timeout_ms).await
                 } else if planned.fallback().is_empty() {
@@ -646,6 +659,8 @@ pub async fn replay<D: Driver>(
                         .chain(planned.fallback().iter().map(Candidate::Fallback))
                         .collect();
                     let mut round = candidates.iter().copied().cycle();
+                    let mut untried = candidates.len();
+                    let mut looked = false;
                     loop {
                         let candidate = round.next().unwrap_or(Candidate::Recorded);
                         let sent =
@@ -665,8 +680,18 @@ pub async fn replay<D: Driver>(
                             }
                             break sent;
                         }
-                        if started.elapsed() >= budget {
+                        untried = untried.saturating_sub(1);
+                        let spent = started.elapsed();
+                        if spent >= budget && untried == 0 {
                             break sent;
+                        }
+                        if !looked {
+                            looked = true;
+                            let limit = budget.saturating_sub(spent).min(left(deadline));
+                            if answers.outstanding(limit).await {
+                                untried = candidates.len();
+                                round = candidates.iter().copied().cycle();
+                            }
                         }
                     }
                 }
@@ -686,9 +711,13 @@ pub async fn replay<D: Driver>(
         {
             result.completed = index + 1;
             if let Some(tab_id) = destination(&response) {
+                answers = Answers::default();
                 driver
                     .send(Request::TabSwitch(eoka_protocol::TabIdArgs { tab_id }))
                     .await;
+            } else if let Planned::Perform(request, ..) = planned {
+                let paused = driver.pauses_after(&request.action);
+                answers.sent(request, paused, left(deadline)).await;
             }
             continue;
         }

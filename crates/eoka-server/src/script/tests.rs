@@ -605,6 +605,10 @@ struct Fake<F> {
 }
 
 impl<F: FnMut(&Request, usize) -> Response + Send> Driver for Fake<F> {
+    fn page(&self) -> Option<eoka::Page> {
+        None
+    }
+
     fn send(&mut self, request: Request) -> Sent<'_> {
         let count = {
             let mut sent = self.sent.lock().unwrap();
@@ -783,6 +787,10 @@ async fn replay_accepts_an_exploratory_step_once_it_was_sent() {
 async fn a_step_that_outlives_the_run_deadline_is_reported_as_uncertain() {
     struct Slow;
     impl Driver for Slow {
+        fn page(&self) -> Option<eoka::Page> {
+            None
+        }
+
         fn send(&mut self, request: Request) -> Sent<'_> {
             Box::pin(async move {
                 if let Request::AgentObserve(_) = request {
@@ -1421,11 +1429,15 @@ fn fallbacks_come_from_test_ids_stable_ids_names_placeholders_and_names() {
             .find(|(key, _)| *key == name)
             .map(|(_, value)| (*value).to_owned())
     };
-    let found: Vec<String> =
-        super::fallback::candidates("button", attribute, Some(("button", " Sign  in ")))
-            .into_iter()
-            .map(|query| LocatorSpec::new(query).to_string())
-            .collect();
+    let found: Vec<String> = super::fallback::candidates(
+        "button",
+        attribute,
+        Some(("button", " Sign  in ")),
+        eoka::TextMatch::Contains,
+    )
+    .into_iter()
+    .map(|query| LocatorSpec::new(query).to_string())
+    .collect();
     assert_eq!(
         found,
         [
@@ -1449,16 +1461,24 @@ fn fallbacks_come_from_test_ids_stable_ids_names_placeholders_and_names() {
         "a",
         link,
         Some(("link", "nokogiri 1.19.7 1,321,528,187 downloads")),
+        eoka::TextMatch::Contains,
     )
     .into_iter()
     .map(|query| LocatorSpec::new(query).to_string())
     .collect();
     assert_eq!(found[0], r#"css:a[href="/gems/nokogiri"]"#);
     let tokened = |name: &str| (name == "href").then(|| "/go?session=abc".to_owned());
-    assert!(!super::fallback::candidates("a", tokened, None)
-        .iter()
-        .any(|query| matches!(query, LocatorQuery::Css { .. })));
-    let found = super::fallback::candidates("input", generated, Some(("textbox", "Email")));
+    assert!(
+        !super::fallback::candidates("a", tokened, None, eoka::TextMatch::Contains)
+            .iter()
+            .any(|query| matches!(query, LocatorQuery::Css { .. }))
+    );
+    let found = super::fallback::candidates(
+        "input",
+        generated,
+        Some(("textbox", "Email")),
+        eoka::TextMatch::Contains,
+    );
     assert_eq!(
         found,
         [LocatorQuery::Label {
@@ -1948,5 +1968,56 @@ async fn a_row_step_takes_its_typed_text_from_a_param_and_never_acts_without_its
                 Some("role:button:Delete in the row \"Lamp 30\"")
             );
         }
+    }
+}
+
+fn in_new_tab(opened: &[&str]) -> Recorder {
+    let mut recorder = Recorder::default();
+    let defaults = ActionOptions::default();
+    did(&mut recorder, &navigate("https://shop.test/reports"));
+    recorder.ran_in("A", None, Vec::new());
+    recorder.landed("https://shop.test/reports".into());
+    recorder.record_unverified("op", "A", None, &click(text("Open")), &defaults, &[]);
+    recorder.ran_in("A", None, vec!["older".into()]);
+    recorder.landed("https://shop.test/reports".into());
+    let opened: Vec<String> = opened.iter().map(ToString::to_string).collect();
+    recorder.switched("B", &opened);
+    if recorder.awaits_url("B") {
+        recorder.arrived("https://shop.test/report/7?from=list".into());
+    }
+    recorder.record("op", None, &click(text("Approve")), &saved_status(), &[]);
+    recorder.ran_in("B", None, Vec::new());
+    recorder
+}
+
+#[test]
+fn switching_to_the_tab_a_click_opened_makes_the_click_lead_there() {
+    let recorder = in_new_tab(&["older", "B"]);
+    assert_eq!(recorder.stranded(1), Vec::<String>::new());
+    let saved = save(&recorder.steps(), &options("report"), remedies()).unwrap();
+    let planned = plan(&saved.yaml, &BTreeMap::new(), remedies()).unwrap();
+    let Planned::Perform(request, ..) = &planned.steps[1] else {
+        panic!("not a perform step");
+    };
+    assert!(!request.exploratory);
+    assert_eq!(request.options.destination, eoka::Destination::NewTab);
+    assert_eq!(
+        serde_json::to_value(&request.options.expect).unwrap()["value"],
+        "https://shop.test/report/7"
+    );
+}
+
+#[test]
+fn a_switch_to_a_tab_the_last_step_did_not_open_strands_the_next_step() {
+    for opened in [&["older"][..], &[]] {
+        let recorder = in_new_tab(opened);
+        assert_eq!(recorder.stranded(1).len(), 1);
+        assert_eq!(recorder.stranded(2).len(), 1);
+        assert!(recorder.stranded(3).is_empty());
+        let shared = Mutex::new(recorder);
+        let answer = |args: Value| super::answer(&shared, "script_save", &args).unwrap();
+        assert!(answer(json!({"name": "report"})).is_err());
+        assert!(answer(json!({"name": "report", "allow_unstable": true})).is_ok());
+        assert!(answer(json!({"name": "report", "from_step": 3})).is_ok());
     }
 }
