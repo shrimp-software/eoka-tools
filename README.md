@@ -4,6 +4,7 @@ Passes per run, newest first: detectors / protected sites. Errors are excluded f
 
 | run | runner | eoka/headless | eoka/headed | patchright/headless | patchright/headed | nodriver/headless | nodriver/headed |
 |---|---|---|---|---|---|---|---|
+| 2026-12-29T17:26 | Linux-X64-github-hosted | 5/6 / 21/30 | 6/6 / 20/30 | 1/6 / 6/30 | 4/6 / 15/30 | 1/6 / 6/30 | 5/6 / 14/30 |
 | 2026-12-28T20:14 | Linux-X64-github-hosted | 5/6 / 21/30 | 6/6 / 21/30 | 1/6 / 5/30 | 4/6 / 17/30 | 1/6 / 5/30 | 5/6 / 14/30 |
 | 2026-12-27T16:26 | Linux-X64-github-hosted | 5/6 / 20/30 | 6/6 / 20/30 | 1/6 / 6/30 | 4/6 / 14/30 | 1/6 / 6/30 | 5/6 / 13/30 |
 | 2026-12-26T15:51 | Linux-X64-github-hosted | 5/6 / 19/30 | 6/6 / 19/30 | 1/6 / 6/30 | 4/6 / 13/30 | 1/6 / 6/30 | 5/6 / 13/30 |
@@ -30,21 +31,17 @@ Passes per run, newest first: detectors / protected sites. Errors are excluded f
 
 ## Changed since the previous run
 
-- eoka/headed/nowsecure: challenge → blocked
-- eoka/headed/stockx: blocked → pass
-- eoka/headless/amazon-search: pass → blocked
-- eoka/headless/nowsecure: challenge → blocked
-- eoka/headless/stockx: blocked → pass
-- eoka/headless/udemy: blocked → pass
-- nodriver/headed/nowsecure: challenge → blocked
-- nodriver/headed/stockx: blocked → pass
-- nodriver/headless/amazon-search: pass → blocked
-- nodriver/headless/leboncoin: challenge → blocked
-- patchright/headed/amazon-search: blocked → pass
-- patchright/headed/homedepot: blocked → pass
-- patchright/headed/nowsecure: challenge → blocked
-- patchright/headed/stockx: blocked → pass
-- patchright/headless/amazon-search: pass → blocked
+- eoka/headed/amazon-search: blocked → pass
+- eoka/headed/homedepot: pass → blocked
+- eoka/headed/stockx: pass → blocked
+- eoka/headless/amazon-search: blocked → pass
+- eoka/headless/homedepot: pass → blocked
+- nodriver/headed/amazon-search: blocked → pass
+- nodriver/headed/stockx: pass → blocked
+- nodriver/headless/amazon-search: blocked → pass
+- patchright/headed/homedepot: pass → blocked
+- patchright/headed/stockx: pass → blocked
+- patchright/headless/amazon-search: blocked → pass
 
 
-Latest run: [runs/2026-12-28T2051/summary.md](runs/2026-12-28T2051/summary.md)
+Latest run: [runs/2026-12-29T1804/summary.md](runs/2026-12-29T1804/summary.md)
