@@ -57,7 +57,7 @@ pub async fn solve_turnstile(
                     });
                 }
                 Ok(_) => {}
-                Err(error) if error.is_retryable() => {}
+                Err(error) if error.is_retryable() || replaced_document(&error) => {}
                 Err(error) => return Err(error.into()),
             },
         }
@@ -75,6 +75,17 @@ pub async fn solve_turnstile(
         }
         tokio::time::sleep(RETRY_INTERVAL).await;
     }
+}
+
+fn replaced_document(error: &eoka::Error) -> bool {
+    let message = error.to_string();
+    error.cdp_context().is_some()
+        && [
+            "Execution context was destroyed",
+            "Cannot find context with specified id",
+        ]
+        .iter()
+        .any(|gone| message.contains(gone))
 }
 
 pub async fn click_checkbox(
@@ -177,7 +188,7 @@ async fn watch_pages(
 
 #[cfg(test)]
 mod tests {
-    use super::is_challenge_title;
+    use super::{is_challenge_title, replaced_document};
 
     #[test]
     fn challenge_titles_are_detected_case_insensitively() {
@@ -190,6 +201,19 @@ mod tests {
         ] {
             assert!(is_challenge_title(title), "{title}");
         }
+    }
+
+    #[test]
+    fn only_a_document_replaced_mid_read_is_looked_at_again() {
+        let evaluate = |message| eoka::testing::cdp_error("Runtime.evaluate", -32000, message);
+        assert!(replaced_document(&evaluate(
+            "Execution context was destroyed."
+        )));
+        assert!(!replaced_document(&evaluate("Not allowed")));
+        assert!(!replaced_document(&eoka::testing::error(
+            eoka::ErrorCode::Timeout,
+            "x"
+        )));
     }
 
     #[test]
