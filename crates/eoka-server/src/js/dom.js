@@ -29,6 +29,11 @@ function* children(node) {
 function cellsOf(row) {
     return [...row.children].filter((cell) => cell.tagName === 'TD' || cell.tagName === 'TH');
 }
+function rowsLeft(rows) {
+    const left = [];
+    for (let y = rows.length - 1; y >= 0; y--) left[y] = rows[y + 1]?.parentNode === rows[y].parentNode ? left[y + 1] + 1 : 1;
+    return left;
+}
 function columnCount(row) {
     return cellsOf(row).reduce((sum, cell) => sum + cell.colSpan, 0);
 }

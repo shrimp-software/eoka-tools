@@ -1,5 +1,7 @@
 use super::*;
 
+const SCROLL_VIEW_JS: &str = include_str!("../js/scroll_view.js");
+
 impl Engine {
     pub(super) async fn cmd_open(&mut self, args: &OpenArgs) -> Answer {
         let args = &self.resolve_open_url(args.clone()).await;
@@ -319,11 +321,9 @@ impl super::scope::PageScope {
         let target_str = args.target.as_str();
         let tab = self.require_tab()?;
 
-        let js = match target_str {
-            "up" => "window.scrollBy(0, -window.innerHeight * 0.8)",
-            "down" => "window.scrollBy(0, window.innerHeight * 0.8)",
-            "top" => "window.scrollTo(0, 0)",
-            "bottom" => "window.scrollTo(0, document.body.scrollHeight)",
+        let way = match target_str {
+            "up" | "top" => "up",
+            "down" | "bottom" => "down",
             _ => {
                 let target = self.agent.resolve_target(&tab.page, target_str).await?;
                 let id = args
@@ -345,8 +345,18 @@ impl super::scope::PageScope {
                 return Ok(Reply::Action(self.operations.wait(&id, budget).await?));
             }
         };
-        tab.page.eval(js).no_await().discard().await?;
-        Ok(Reply::text(format!("Scrolled {target_str}")))
+        let moved: String = tab
+            .page
+            .eval(&format!("({SCROLL_VIEW_JS})('{target_str}')"))
+            .no_await()
+            .await?;
+        Ok(Reply::text(match moved.as_str() {
+            "page" => format!("Scrolled {target_str}"),
+            "" => format!(
+                "Nothing moved: neither the page nor a box in the middle of the view scrolls {way} any further. To move another box, scroll to an element inside it."
+            ),
+            inner => format!("Scrolled {target_str} in {inner}"),
+        }))
     }
 
     pub(super) async fn cmd_headers(&self, args: &HeadersArgs) -> Answer {
