@@ -403,11 +403,11 @@ fn a_fast_run_skips_the_human_pace_but_not_the_pages_reaction() {
 }
 
 const CARD: &str = r#"<html><head><title>Pay</title></head><body><h1>Pay</h1>
-<input id=card oninput="this.value=this.value.replace(/\D/g,'').replace(/(.{4})(?=.)/g,'$1-')">
+<input id=card oninput="this.value=this.value.slice(0,4)">
 <input id=zip></body></html>"#;
 
 #[test]
-#[ignore = "requires Chrome; saves a flow whose reformatted fill never verified"]
+#[ignore = "requires Chrome; saves a flow whose shortened fill never verified"]
 fn a_saved_flow_names_the_fill_that_never_verified() {
     let session = Session::agent("left-out-cli");
     let site = Site::start(|path| (path == "/pay").then(|| Reply::html(CARD)).flatten());
