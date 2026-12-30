@@ -10,7 +10,9 @@ impl Driver for Engine {
     }
 
     fn send(&mut self, request: Request) -> Sent<'_> {
-        Box::pin(async move { Response::answered(self.handle(request).await) })
+        Box::pin(async move {
+            Response::answered(self.handle_for(closed_tab::Asker::Replay, request).await)
+        })
     }
 
     fn find_in_row<'a>(

@@ -1106,3 +1106,72 @@ async fn a_server_rests_between_calls_and_wakes_for_the_next() {
     drop(page);
     finish(client).await;
 }
+
+const SIGN_IN: &str = "() => { const popup = `<title>popup</title><button id=allow onclick='window.close()'>Allow</button><button id=later onclick='setTimeout(window.close, 800)'>Later</button>`; document.title = 'app'; document.body.innerHTML = '<button id=signin>Sign in</button><button id=allow>Allow</button>'; window.hits = 0; document.querySelector('#allow').onclick = () => window.hits++; document.querySelector('#signin').onclick = () => { const child = window.open('about:blank'); child.document.write(popup); child.document.close() } }";
+
+async fn sign_in_popup(client: &Client) {
+    done(
+        client,
+        "click",
+        json!({"target": "css:#signin",
+            "expect": {"kind": "visible", "target": "css:#later"}}),
+    )
+    .await;
+    assert_eq!(
+        page_value(client, "() => document.title").await,
+        "popup",
+        "the session follows the popup"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; a popup that closes itself gives the session back to its opener"]
+async fn a_popup_that_closes_itself_is_named_and_no_input_reaches_its_opener() {
+    let client = connect(EokaServer::listing(false)).await;
+    done(&client, "navigate", json!({"url": "about:blank"})).await;
+    done(&client, "exec", json!({"code": SIGN_IN})).await;
+
+    sign_in_popup(&client).await;
+    let closed = failed(
+        &client,
+        "click",
+        json!({"target": "css:#allow", "expect": {"kind": "visible", "target": "text:Signed in"}}),
+    )
+    .await;
+    assert!(
+        closed.contains("target_closed") && closed.contains("\"app\""),
+        "{closed}"
+    );
+    assert_eq!(page_value(&client, "() => window.hits").await, 0);
+
+    for (tool, arguments) in [
+        ("click", json!({"target": "css:#allow"})),
+        ("page_text", json!({})),
+        ("wait_for_text", json!({"text": "Allow"})),
+        ("reload", json!({})),
+    ] {
+        sign_in_popup(&client).await;
+        done(&client, "click", json!({"target": "css:#later"})).await;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+        while tab_entries(&done(&client, "list_tabs", json!({})).await)
+            .iter()
+            .any(|tab| tab.contains("popup"))
+        {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the popup never closed"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let refused = failed(&client, tool, arguments).await;
+        assert!(
+            refused.contains("target_closed") && refused.contains("was not started"),
+            "{tool}: {refused}"
+        );
+        assert_eq!(page_value(&client, "() => window.hits").await, 0, "{tool}");
+    }
+    let clicked = done(&client, "click", json!({"target": "css:#allow"})).await;
+    assert!(clicked.starts_with("click: outcome_unknown"), "{clicked}");
+    assert_eq!(page_value(&client, "() => window.hits").await, 1);
+    finish(client).await;
+}

@@ -25,6 +25,14 @@ pub type SharedAgentSession = std::sync::Arc<AgentSession>;
 
 pub trait AttachTab {
     fn attach_tab(&self, id: &str) -> impl std::future::Future<Output = Result<Page>> + Send;
+
+    fn leaves_closed_tabs(&self) -> bool {
+        false
+    }
+
+    fn opener_of(&self, _closed: &Page) -> Option<Page> {
+        None
+    }
 }
 
 pub trait ListTabs: Sync {
@@ -1353,6 +1361,7 @@ impl AgentSession {
             biased;
             waited = timeout_at(operation_deadline, execution) => Some(waited),
             _ = blockers::interrupted(page, false) => None,
+            () = blockers::closed_for_good(page), if tabs.leaves_closed_tabs() => None,
             () = blockers::abandoned() => None,
         };
         let pending = || {
@@ -1399,6 +1408,12 @@ impl AgentSession {
             .and_then(|record: &OperationRecord| record.receipt.as_ref())
             .and_then(|receipt| receipt.destination_target_id.as_ref())
             .map(eoka::TargetId::as_str);
+        let opener = || {
+            blockers::closed(page)
+                .then(|| tabs.opener_of(page))
+                .flatten()
+        };
+        let shown = || opener().unwrap_or_else(|| page.clone());
         let observation_page = if status == OperationStatus::VerifiedComplete {
             if let Some(id) = destination_id.filter(|id| *id != page.target_id()) {
                 timeout_at(deadline, tabs.attach_tab(id))
@@ -1406,10 +1421,10 @@ impl AgentSession {
                     .ok()
                     .and_then(Result::ok)
             } else {
-                Some(page.clone())
+                Some(shown())
             }
         } else {
-            Some(page.clone())
+            Some(shown())
         };
         let observe_args = AgentObserveArgs {
             max_controls: args.max_controls,

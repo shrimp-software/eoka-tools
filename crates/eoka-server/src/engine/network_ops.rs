@@ -75,7 +75,7 @@ impl Engine {
         args: &NetworkRecordStartArgs,
     ) -> Answer {
         self.ensure_browser().await?;
-        if self.current_page().is_none() {
+        if self.current_page().is_none() && !self.tab_closed_itself() {
             self.require_state_mut()?.ensure_blank_tab().await?;
         }
         let patterns = Some(args.patterns.clone())

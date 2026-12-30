@@ -21,6 +21,7 @@ const CONTROL_LIMIT: Duration = Duration::from_secs(2);
 const SETTLE_LIMIT: Duration = Duration::from_secs(1);
 const RECENTLY_STOPPED: Duration = Duration::from_secs(5);
 const TRACKED_FRAMES: usize = 256;
+const TRACKED_TABS: usize = 1024;
 
 #[derive(Clone, Debug)]
 pub struct Dialog {
@@ -216,6 +217,14 @@ impl<'a> Remedies<'a> {
         self.command("status", "list_tabs", "tab.list")
     }
 
+    pub fn tabs(&self) -> String {
+        self.command("tab list", "list_tabs", "tab.list")
+    }
+
+    pub fn switch_tab(&self) -> String {
+        self.command("tab switch ID", "switch_tab", "tab.switch")
+    }
+
     pub fn option(&self, name: &str) -> String {
         match self.surface {
             Surface::Cli => format!("--{}", name.replace('_', "-")),
@@ -267,6 +276,7 @@ struct SessionState {
 #[derive(Default)]
 struct Sessions {
     states: HashMap<String, SessionState>,
+    closings: closing::Closings,
     lost: u64,
 }
 
@@ -313,9 +323,12 @@ impl Sessions {
 
     fn apply(&mut self, session: Option<&str>, method: &str, params: &Value, now: Instant) -> bool {
         if method == "Target.detachedFromTarget" {
-            return params["sessionId"]
-                .as_str()
-                .is_some_and(|detached| self.states.remove(detached).is_some());
+            if let Some(detached) = params["sessionId"].as_str() {
+                self.states.remove(detached);
+            }
+        }
+        if method.starts_with("Target.") {
+            return self.closings.apply(session, method, params, now);
         }
         let Some(session) = session else {
             return false;
@@ -519,7 +532,7 @@ async fn follow(key: usize, watcher: Arc<Watcher>, mut events: broadcast::Receiv
                 session_id,
                 ..
             }) => {
-                if !(method.starts_with("Page.") || method == "Target.detachedFromTarget") {
+                if !(method.starts_with("Page.") || closing::follows(method)) {
                     continue;
                 }
                 let changed = watcher.sessions().apply(
@@ -601,7 +614,7 @@ fn clear(page: &Page) {
     watcher.bump();
 }
 
-async fn responsive(page: &Page) -> bool {
+async fn probe(page: &Page) -> Option<eoka::Result<Value>> {
     tokio::time::timeout(
         PROBE_LIMIT,
         page.session().send::<_, Value>(
@@ -610,7 +623,11 @@ async fn responsive(page: &Page) -> bool {
         ),
     )
     .await
-    .is_ok_and(|answer| answer.is_ok())
+    .ok()
+}
+
+async fn responsive(page: &Page) -> bool {
+    matches!(probe(page).await, Some(Ok(_)))
 }
 
 async fn reverify(page: &Page) {
@@ -708,9 +725,11 @@ pub fn interrupted(page: &Page, navigation: bool) -> BoxFuture<'_, Blocker> {
     })
 }
 
+mod closing;
 mod control;
 mod explain;
 
+pub use closing::*;
 pub use control::*;
 pub use explain::*;
 

@@ -141,7 +141,10 @@ impl Tabs {
     pub fn next_id(&self) -> Option<String> {
         let tabs = self.entries();
         tabs.iter()
-            .find(|(_, page)| crate::engine::blockers::current(page).is_none())
+            .find(|(_, page)| {
+                !crate::engine::blockers::closed(page)
+                    && crate::engine::blockers::current(page).is_none()
+            })
             .or(tabs.first())
             .map(|(id, _)| id.clone())
     }

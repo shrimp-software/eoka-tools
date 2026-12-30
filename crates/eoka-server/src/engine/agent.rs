@@ -56,7 +56,14 @@ impl Engine {
 fn observe_error(error: anyhow::Error) -> ServerError {
     let message = format!("{error:#}");
     match error.downcast::<eoka::Error>() {
-        Ok(error) if error.code() == eoka::ErrorCode::Unresponsive => error.into(),
+        Ok(error)
+            if matches!(
+                error.code(),
+                eoka::ErrorCode::Unresponsive | eoka::ErrorCode::TargetClosed
+            ) =>
+        {
+            error.into()
+        }
         _ => agent_error(&message),
     }
 }

@@ -66,6 +66,7 @@ pub struct PageScope {
     browser: Option<Arc<eoka::Browser>>,
     context: Option<Arc<eoka::BrowserContext>>,
     caller: Caller,
+    leaves_closed_tabs: bool,
     pub(super) agent: crate::agent::SharedAgentSession,
     pub(super) operations: crate::operations::OperationManager,
     session: String,
@@ -215,6 +216,7 @@ impl Engine {
                 .as_ref()
                 .and_then(super::state::BrowserState::context),
             caller: Caller::Session,
+            leaves_closed_tabs: self.leaves_closed_tabs(),
             agent: self.agent.clone(),
             operations: self.operations.clone(),
             session: self.session_name.clone(),
@@ -245,6 +247,7 @@ impl Engine {
         if !self.state.as_ref()?.is_connected() {
             return None;
         }
+        self.leave_closed_tab();
         let page = self.current_page()?;
         self.spoken = spoken.map(str::to_owned);
         let scope = self.scope();
@@ -386,6 +389,7 @@ impl PageScope {
             browser: Some(browser),
             context: None,
             caller: Caller::Sidecar,
+            leaves_closed_tabs: false,
             agent,
             operations,
             session: session.to_owned(),
@@ -428,6 +432,7 @@ impl PageScope {
             session: self.session.clone(),
             spoken: self.spoken.clone(),
             live: false,
+            leaves_closed_tabs: self.leaves_closed_tabs,
         }
     }
 
@@ -553,9 +558,15 @@ impl PageScope {
                 .command(&self.operations, page, cmd, args.clone())
                 .await?;
             if matches!(record.state, eoka_protocol::OperationState::Running) {
-                blockers::wait_unless_dialog(&self.operations, page, &record.id, budget)
-                    .await
-                    .map_err(commands::uncertain)
+                blockers::wait_unless_dialog(
+                    &self.operations,
+                    page,
+                    &record.id,
+                    budget,
+                    self.leaves_closed_tabs,
+                )
+                .await
+                .map_err(commands::uncertain)
             } else {
                 Ok(record)
             }
@@ -657,7 +668,14 @@ impl PageScope {
             submitted.await?
         };
         let nav_result = if matches!(record.state, eoka_protocol::OperationState::Running) {
-            blockers::wait_unless_dialog(&self.operations, &tab.page, &operation_id, budget).await
+            blockers::wait_unless_dialog(
+                &self.operations,
+                &tab.page,
+                &operation_id,
+                budget,
+                self.leaves_closed_tabs,
+            )
+            .await
         } else {
             Ok(record)
         };

@@ -178,11 +178,13 @@ pub async fn wait_unless_dialog(
     page: &Page,
     id: &str,
     budget: u64,
+    leaves_closed_tabs: bool,
 ) -> anyhow::Result<eoka_protocol::OperationRecord> {
     tokio::select! {
         biased;
         record = operations.wait(id, budget) => record,
         _ = interrupted(page, false) => operations.get(id).await,
+        () = closed_for_good(page), if leaves_closed_tabs => operations.get(id).await,
         () = abandoned() => operations.get(id).await,
     }
 }
@@ -362,7 +364,7 @@ pub fn finish_navigation<'a>(
     })
 }
 
-fn failure(answer: &Answer) -> Option<(ErrorDetail, String)> {
+pub(super) fn failure(answer: &Answer) -> Option<(ErrorDetail, String)> {
     match answer {
         Ok(reply) => reply.failure().map(|detail| {
             let message = detail.message.clone();
@@ -372,14 +374,14 @@ fn failure(answer: &Answer) -> Option<(ErrorDetail, String)> {
     }
 }
 
-fn result(answer: &Answer) -> Option<Value> {
+pub(super) fn result(answer: &Answer) -> Option<Value> {
     match answer {
         Ok(reply) => reply.clone().into_value().ok(),
         Err(error) => error.data.as_ref().and_then(|data| data.result.clone()),
     }
 }
 
-fn operation_id(answer: &Answer) -> Option<String> {
+pub(super) fn operation_id(answer: &Answer) -> Option<String> {
     let data = result(answer)?;
     data["operation_id"]
         .as_str()
@@ -416,7 +418,7 @@ fn timed_out(answer: &Answer) -> bool {
         .any(|word| text.contains(word))
 }
 
-fn replace_error(answer: Answer, detail: ErrorDetail, data: Option<Value>) -> Answer {
+pub(super) fn replace_error(answer: Answer, detail: ErrorDetail, data: Option<Value>) -> Answer {
     let mut data = data.or_else(|| result(&answer));
     if let Some(data) = data.as_mut().filter(|data| data.is_object()) {
         if data.get("observation").is_some() || data.get("observation_error").is_some() {
@@ -441,7 +443,7 @@ fn replace_error(answer: Answer, detail: ErrorDetail, data: Option<Value>) -> An
     Err(error)
 }
 
-fn with_operation(
+pub(super) fn with_operation(
     mut detail: ErrorDetail,
     remedies: &Remedies<'_>,
     id: Option<&str>,
@@ -469,10 +471,16 @@ pub struct Guard {
     pub(in crate::engine) session: String,
     pub(in crate::engine) spoken: Option<String>,
     pub(in crate::engine) live: bool,
+    pub(in crate::engine) leaves_closed_tabs: bool,
 }
 
 impl Guard {
-    fn named(&self, remedies: &Remedies<'_>, command: &str, arguments: &Value) -> String {
+    pub(in crate::engine) fn named(
+        &self,
+        remedies: &Remedies<'_>,
+        command: &str,
+        arguments: &Value,
+    ) -> String {
         match &self.spoken {
             Some(spoken) => spoken.clone(),
             None => remedies.name(command, arguments),
@@ -547,6 +555,10 @@ impl Guard {
             return answer;
         };
         watch(page);
+        if self.leaves_closed_tabs && closed_under(page, &answer).await {
+            let name = self.named(&remedies, command, arguments);
+            return explain_closing(answer, &remedies, &name, policy, &Whereabouts::Unknown);
+        }
         let id = operation_id(&answer);
         let navigation_action = policy == Policy::Navigate;
         let pending = || matches!(current(page), Some(Blocker::Navigation(_)));
@@ -627,6 +639,7 @@ impl crate::engine::Engine {
             session: self.session_name.clone(),
             spoken: self.spoken.clone(),
             live: self.state.as_ref().is_some_and(|state| state.is_live),
+            leaves_closed_tabs: self.leaves_closed_tabs(),
         }
     }
 

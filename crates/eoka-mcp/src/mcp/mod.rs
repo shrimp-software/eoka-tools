@@ -273,7 +273,10 @@ impl EokaServer {
             if needs != OperationNeeds::Nothing && !engine.is_open() {
                 return Ok((Err(not_open(DetailCode::NoBrowserOpen, "browser")), None));
             }
-            if needs == OperationNeeds::Page && engine.current_page().is_none() {
+            if needs == OperationNeeds::Page
+                && engine.current_page().is_none()
+                && !engine.tab_closed_itself()
+            {
                 return Ok((Err(not_open(DetailCode::NoActiveTab, "tab")), None));
             }
             let response = engine.answer_as(Some(&spoken), operation).await;
@@ -545,6 +548,9 @@ impl ServerHandler for EokaServer {
         let asked = route.map(|route| (route, parsed(route, request.arguments.clone())));
         let (page, admission, apart, loads) = {
             let mut engine = self.engine.lock().await;
+            if let Some((_, Ok(asked))) = &asked {
+                engine.notice_closed_tab(&asked.operation).await;
+            }
             let page = engine.current_page();
             let admission = match &asked {
                 Some((_, Ok(asked))) => Admission::of(
@@ -623,8 +629,10 @@ impl ServerHandler for EokaServer {
         {
             let _ = peer.notify_tool_list_changed().await;
         }
+        let moved = page.as_ref().is_some_and(blockers::closed);
         let page = self.engine.lock().await.current_page();
-        self.explain_blocked(&tool, policy, page, result).await
+        self.explain_blocked(&tool, policy, page.filter(|_| !moved), result)
+            .await
     }
 
     async fn list_tools(
