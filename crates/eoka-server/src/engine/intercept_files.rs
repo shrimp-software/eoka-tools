@@ -21,7 +21,9 @@ fn open_regular(path: &Path, write: bool) -> std::io::Result<std::fs::File> {
     let file = options.open(path)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() || metadata.len() > MAX_BYTES as u64 {
-        return Err(std::io::Error::other("unsupported interception file"));
+        return Err(std::io::Error::other(
+            "it is not a regular file of at most 8 MiB",
+        ));
     }
     Ok(file)
 }
@@ -73,6 +75,24 @@ pub(super) async fn read(path: &Path) -> std::io::Result<Vec<u8>> {
         Ok(bytes)
     })
     .await
+}
+
+pub(super) async fn check_readable(path: &Path) -> Result<(), String> {
+    let opened = {
+        let path = path.to_owned();
+        bounded(move || open_regular(&path, false).map(drop)).await
+    };
+    opened.map_err(|error| {
+        let reason = if error.kind() == std::io::ErrorKind::NotFound {
+            "it does not exist".to_owned()
+        } else {
+            error.to_string()
+        };
+        format!(
+            "cannot answer with {}: {reason}; no rule was added",
+            path.display()
+        )
+    })
 }
 
 struct BoundedBytes(Vec<u8>);

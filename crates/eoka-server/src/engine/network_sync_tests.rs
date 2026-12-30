@@ -509,6 +509,79 @@ async fn stopping_keeps_response_bodies_and_long_scripts_are_not_fetched() {
     fixture.close().await;
 }
 
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn a_stopped_recording_leaves_no_bodies_in_chrome() {
+    let mut fixture = Fixture::open(1).await;
+    let session = fixture.page(0).session().clone();
+    let mut kept = Vec::new();
+    for again in [false, true] {
+        fixture
+            .on(0, "network_record_start", json!({"clear": true}))
+            .await
+            .unwrap();
+        let recorder = fixture.engine.network.clone().unwrap();
+        fixture
+            .on(
+                0,
+                "exec",
+                json!({"code": "fetch('/kept').then(r => r.text())"}),
+            )
+            .await
+            .unwrap();
+        assert!(fixture.wait_for("*/kept").await);
+        recorder.settle(5000).await;
+        let shown = serde_json::to_value(recorder.show(1, true, None).await).unwrap();
+        assert!(shown["entry"]["response"]["body"]["text"].is_string());
+        let request = json!({"requestId": shown["entry"]["request_id"]});
+        let body = session
+            .send::<_, Value>("Network.getResponseBody", &request)
+            .await;
+        assert!(body.is_ok(), "recording, again: {again}");
+        kept.push(request);
+        if !again {
+            fixture
+                .on(0, "network_record_stop", json!({}))
+                .await
+                .unwrap();
+        }
+    }
+    fixture
+        .on(0, "network_record_stop", json!({}))
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        for request in &kept {
+            while session
+                .send::<_, Value>("Network.getResponseBody", request)
+                .await
+                .is_ok()
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn a_rule_that_answers_with_a_missing_file_is_refused() {
+    let mut fixture = Fixture::open(1).await;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("mock.json");
+    let rule = json!({"url_pattern": "*/post/*", "respond": path});
+    let refused = fixture.on(0, "intercept_add", rule.clone()).await;
+    let error = refused.unwrap_err().to_string();
+    assert!(error.contains("mock.json: it does not exist"), "{error}");
+    assert!(fixture.engine.intercept.is_empty());
+    std::fs::write(&path, b"{}").unwrap();
+    fixture.on(0, "intercept_add", rule).await.unwrap();
+    fixture.close().await;
+}
+
 impl Fixture {
     async fn show_alert(&mut self, tab: usize) {
         let code = "setInterval(() => fetch('/alive'), 100); setTimeout(() => alert('stuck'), 0)";

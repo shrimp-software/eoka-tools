@@ -508,15 +508,18 @@ async fn idle_file_failure_during_datadome_entry_cannot_become_a_clean_baseline(
             .ok
     );
     let files = tempfile::tempdir().unwrap();
+    let removed = files.path().join("missing");
+    std::fs::write(&removed, b"{}").unwrap();
     assert!(
         handler
             .respond(request(
                 "intercept_add",
-                json!({"url_pattern":"*/idle", "respond":files.path().join("missing")})
+                json!({"url_pattern":"*/idle", "respond":removed})
             ))
             .await
             .ok
     );
+    std::fs::remove_file(&removed).unwrap();
     let permit = intercept_files::FILE_SLOT
         .clone()
         .acquire_owned()
