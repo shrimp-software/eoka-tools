@@ -2,6 +2,6 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@cbxss/eoka": "^0.65.0"
+    "@cbxss/eoka": "^0.65.1"
   }
 }
