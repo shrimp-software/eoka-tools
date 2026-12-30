@@ -586,6 +586,10 @@ async fn failed_interception_files_suppress_clearance_and_idle_special_files_do_
         );
         cli.ok(&["open", &fixture.url]).await;
         let missing = files.path().join("missing-parent/file");
+        if option == "--respond" {
+            std::fs::create_dir(missing.parent().unwrap()).unwrap();
+            std::fs::write(&missing, b"{}").unwrap();
+        }
         cli.ok(&[
             "network",
             "intercept",
@@ -595,6 +599,9 @@ async fn failed_interception_files_suppress_clearance_and_idle_special_files_do_
             missing.to_str().unwrap(),
         ])
         .await;
+        if option == "--respond" {
+            std::fs::remove_dir_all(missing.parent().unwrap()).unwrap();
+        }
         let response = cli.call(&["captcha", "datadome"]).await;
         assert_eq!(
             response["error_detail"]["code"], "datadome_cleanup_failed",
@@ -619,22 +626,28 @@ async fn failed_interception_files_suppress_clearance_and_idle_special_files_do_
     let fixture = Fixture::scenario("absent").await;
     let cli = session("idle-special", None);
     cli.ok(&["open", &fixture.url]).await;
+    let answer = files.path().join("answer");
     for path in [fifo.to_str().unwrap(), "/dev/zero"] {
         cli.ok(&["network", "intercept", "remove", "all"]).await;
-        cli.ok(&[
-            "network",
-            "intercept",
-            "add",
-            "*/accepted",
-            "--respond",
-            path,
-        ])
-        .await;
+        let add = ["network", "intercept", "add", "*/accepted", "--respond"];
+        let refused = tokio::time::timeout(
+            Duration::from_secs(5),
+            cli.call(&[&add[..], &[path]].concat()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(refused["error_detail"]["code"], "invalid_input");
+        std::fs::write(&answer, b"{}").unwrap();
+        cli.ok(&[&add[..], &[answer.to_str().unwrap()]].concat())
+            .await;
+        std::fs::remove_file(&answer).unwrap();
+        std::os::unix::fs::symlink(path, &answer).unwrap();
         cli.ok(&["exec", "setTimeout(()=>fetch('/accepted').then(()=>document.body.dataset.fetched='true'),100); void 0"]).await;
         tokio::time::sleep(Duration::from_millis(250)).await;
         tokio::time::timeout(Duration::from_secs(5), cli.ok(&["snapshot"]))
             .await
             .unwrap();
+        std::fs::remove_file(&answer).unwrap();
     }
     let socket = tokio::net::UnixStream::connect(eoka_sdk::session::socket_path(&cli.name))
         .await
