@@ -21,7 +21,8 @@ directory; each is matched to its own temporary tab, and one that fails or is
 canceled leaves the others alone. A `--click` download runs alone. A start that
 does not fit fails with `download_busy` before anything is requested. Closing the
 session cancels unfinished work. Jobs remain in
-durable SQLite storage; daemon restart preserves job history. Recovery can reconcile
+durable SQLite storage; daemon restart preserves job history. `list` shows the
+latest 500 jobs; `status` finds any by its ID. Recovery can reconcile
 provably completed files. There is no
 resume, queue or fallback HTTP downloader. Borrowed/remote `--cdp` browsers are
 rejected. Requests never replay automatically.
