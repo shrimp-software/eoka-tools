@@ -17,6 +17,13 @@ fn unknown_tab(tab_id: &str) -> ServerError {
     )
 }
 
+fn last_tab() -> ServerError {
+    ServerError::coded(
+        DetailCode::InvalidArgument,
+        "Cannot close the last tab; open another tab first, or close the session",
+    )
+}
+
 fn tracked_tab_page(tabs: &Tabs, tab_id: &str) -> Result<Page> {
     tabs.page(tab_id).ok_or_else(|| unknown_tab(tab_id))
 }
@@ -35,11 +42,16 @@ fn reconcile_closed_tab(
     }
 }
 
+struct ClosedTab {
+    opener: Option<String>,
+}
+
 pub struct BrowserState {
     pub browser: Arc<Browser>,
     context: Option<Arc<eoka::BrowserContext>>,
     pub tabs: Tabs,
     pub current_tab_id: Option<String>,
+    closed_itself: Option<ClosedTab>,
     pub is_live: bool,
     adopted: bool,
     may_rest: bool,
@@ -80,7 +92,16 @@ impl crate::agent::AttachTab for BrowserState {
             return Ok(tab.page.clone());
         }
         let page = self.browser.attach_page(&eoka::TargetId::from(id)).await?;
+        super::blockers::learn_opener(&page).await;
         Ok(self.tabs.insert_missing(id, page).page.clone())
+    }
+
+    fn leaves_closed_tabs(&self) -> bool {
+        BrowserState::leaves_closed_tabs(self)
+    }
+
+    fn opener_of(&self, closed: &Page) -> Option<Page> {
+        self.open_opener(closed)
     }
 }
 
@@ -352,6 +373,7 @@ impl BrowserState {
             context: None,
             tabs,
             current_tab_id: None,
+            closed_itself: None,
             is_live: false,
             adopted: false,
             may_rest: false,
@@ -400,9 +422,49 @@ impl BrowserState {
                 .browser
                 .attach_page(&eoka::TargetId::from(tab_id))
                 .await?;
+            super::blockers::learn_opener(&page).await;
             self.track(page);
         }
         Ok(())
+    }
+
+    pub fn leaves_closed_tabs(&self) -> bool {
+        !self.adopted
+    }
+
+    fn open_opener(&self, closed: &Page) -> Option<Page> {
+        super::blockers::opener(closed)
+            .and_then(|opener| self.tabs.page(&opener))
+            .filter(|opener| !super::blockers::closed(opener))
+    }
+
+    pub fn leave_closed_tab(&mut self) {
+        let Some(tab) = self.current_tab().filter(|_| self.leaves_closed_tabs()) else {
+            return;
+        };
+        self.closed_itself = super::blockers::closed(&tab.page).then(|| ClosedTab {
+            opener: self
+                .open_opener(&tab.page)
+                .map(|opener| opener.target_id().to_string()),
+        });
+        if self.closed_itself.is_some() {
+            self.current_tab_id = None;
+            self.tabs.remove(tab.page.target_id().as_str());
+        }
+    }
+
+    pub fn closed_itself(&self) -> bool {
+        self.current_tab_id.is_none() && self.closed_itself.is_some()
+    }
+
+    pub fn opener_left_open(&self) -> Option<String> {
+        self.closed_itself
+            .as_ref()
+            .filter(|_| self.closed_itself())
+            .and_then(|closed| closed.opener.as_deref())
+            .and_then(|opener| self.tabs.page(opener))
+            .filter(|opener| !super::blockers::closed(opener))
+            .map(|opener| opener.target_id().to_string())
     }
 
     pub fn current_tab(&self) -> Option<Arc<Tab>> {
@@ -444,13 +506,27 @@ impl BrowserState {
         Ok(())
     }
 
+    async fn close_unattached_tab(&self, tab_id: &str) -> Result<()> {
+        let listed = self.list_tabs().await?;
+        if !listed.iter().any(|tab| tab.id.as_str() == tab_id) {
+            return Err(unknown_tab(tab_id));
+        }
+        if listed.len() <= 1 {
+            return Err(last_tab());
+        }
+        Ok(self
+            .browser
+            .close_tab(&eoka::TargetId::from(tab_id))
+            .await?)
+    }
+
     pub async fn close_tab(&mut self, tab_id: &str) -> Result<()> {
+        if !self.tabs.contains(tab_id) {
+            return self.close_unattached_tab(tab_id).await;
+        }
         let page = tracked_tab_page(&self.tabs, tab_id)?;
         if self.tabs.len() <= 1 {
-            return Err(ServerError::coded(
-                DetailCode::InvalidArgument,
-                "Cannot close the last tab; open another tab first, or close the session",
-            ));
+            return Err(last_tab());
         }
         let release_result =
             tokio::time::timeout(std::time::Duration::from_secs(2), page.release_all_inputs())

@@ -360,3 +360,81 @@ fn a_scheduled_navigation_means_leaving_without_blocking() {
     sessions.lost_events();
     assert!(sessions.leaving("session", "top"));
 }
+
+#[test]
+fn only_the_detach_of_a_tab_closes_it() {
+    let mut sessions = Sessions::default();
+    let mut detach = |parent: Option<&str>, session: &str| {
+        sessions.apply(
+            parent,
+            "Target.detachedFromTarget",
+            &json!({ "sessionId": session }),
+            Instant::now(),
+        )
+    };
+    assert!(!detach(Some("tab"), "frame"));
+    assert!(detach(None, "popup"));
+    let closed = &sessions.closings.detached;
+    assert!(closed.contains_key("popup"));
+    assert!(!closed.contains_key("frame") && !closed.contains_key("tab"));
+}
+
+#[test]
+fn the_opener_is_the_one_chrome_names_and_outlives_the_popup() {
+    let mut sessions = Sessions::default();
+    let mut created = |target: &str, opener: Option<&str>| {
+        sessions.apply(
+            None,
+            "Target.targetCreated",
+            &json!({"targetInfo": {"targetId": target, "type": "page", "openerId": opener}}),
+            Instant::now(),
+        )
+    };
+    let began = Instant::now();
+    created("app", None);
+    created("other", None);
+    created("popup", Some("app"));
+    created("next", Some("popup"));
+    assert_eq!(sessions.closings.opener("popup"), Some("app"));
+    assert_eq!(sessions.closings.opener("other"), None);
+    assert!(sessions.closings.opened_since("popup", began));
+    assert!(!sessions
+        .closings
+        .opened_since("popup", Instant::now() + Duration::from_secs(1)));
+    for target in ["next", "popup"] {
+        sessions.apply(
+            None,
+            "Target.targetDestroyed",
+            &json!({ "targetId": target }),
+            Instant::now(),
+        );
+    }
+    assert!(!sessions.closings.opened_since("popup", began));
+    assert_eq!(sessions.closings.opener("popup"), Some("app"));
+}
+
+#[test]
+fn a_closing_says_where_the_session_is_and_what_may_have_happened() {
+    let cli = Remedies::for_surface(Surface::Cli, Some("work"));
+    let opener = Whereabouts::Opener {
+        title: "App".into(),
+        url: "https://app.test/".into(),
+    };
+    let back = cli.closing("click", Stage::ActionInterrupted, &opener);
+    assert_eq!(back.code, "target_closed");
+    assert!(back
+        .message
+        .contains("back on the tab that opened it: \"App\" (https://app.test/)"));
+    assert!(back.hint.unwrap().contains("Do not repeat"));
+    let nowhere = cli.closing("click", Stage::NotStarted, &Whereabouts::NoTab);
+    assert!(nowhere.message.contains("`click` was not started"));
+    assert!(nowhere.message.contains("the session is on no tab"));
+    assert!(nowhere
+        .hint
+        .unwrap()
+        .contains("`eoka --session work tab list`"));
+    assert_eq!(
+        nowhere.context.unwrap().action_status,
+        Some(ActionStatus::NotAttempted)
+    );
+}

@@ -2,6 +2,7 @@ mod agent;
 mod api;
 pub mod blockers;
 mod captcha;
+mod closed_tab;
 mod commands;
 mod downloads;
 #[cfg(test)]
@@ -457,21 +458,39 @@ impl Engine {
     }
 
     pub fn handle(&mut self, request: Request) -> BoxFuture<'_, Answer> {
+        self.handle_for(closed_tab::Asker::Caller, request)
+    }
+
+    fn handle_for(&mut self, asker: closed_tab::Asker, request: Request) -> BoxFuture<'_, Answer> {
         Box::pin(async move {
             let cmd = request.cmd();
             let args = &request.args_json();
             let policy = blockers::policy(cmd, args);
             self.forget_lost_browser().await;
+            self.notice_closed_tab(&request).await;
             let guard = self.guard();
-            let answer = if let Some(refusal) = guard.refuse(cmd, args, policy).await {
+            let before = guard.page.clone();
+            let needs_the_tab =
+                policy != blockers::Policy::Free && !matches!(request, Request::Open(_));
+            let answer = if needs_the_tab && self.tab_closed_itself() {
+                Err(no_tab())
+            } else if let Some(refusal) = guard.refuse(cmd, args, policy).await {
                 Err(refusal)
             } else {
                 let answer = Box::pin(self.handle_command(request, args)).await;
                 if self.forget_lost_browser().await {
                     return lost_mid_answer(answer);
                 }
-                self.guard().diagnose(cmd, args, policy, answer).await
+                let guard = if guard.page.as_ref().is_some_and(blockers::closed) {
+                    guard
+                } else {
+                    self.guard()
+                };
+                guard.diagnose(cmd, args, policy, answer).await
             };
+            let answer = self
+                .tell_closed_tab(asker, cmd, args, policy, before.as_ref(), answer)
+                .await;
             self.live.follow(self.current_page().as_ref());
             if self.browser_lost && self.state.is_none() {
                 return answer.map_err(explain_lost_browser);

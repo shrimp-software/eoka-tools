@@ -158,3 +158,64 @@ fn connecting_to_a_browser_with_a_frozen_tab_keeps_the_others_usable() {
     guest.shutdown(7);
     owner.shutdown(id + 2);
 }
+
+#[test]
+#[ignore = "requires Chrome"]
+fn a_page_that_closed_itself_stays_the_callers_to_handle() {
+    let mut tabs = Blocked::current();
+    let opener = tabs.page();
+    let before: Vec<String> = tabs.ok("browser.tabs", json!({}))["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tab| tab["id"].as_str().unwrap().to_owned())
+        .collect();
+    tabs.ok(
+        "eval",
+        json!({"pageId":opener,"function":true,"code":"()=>{const go=document.createElement('button');go.id='signin';go.textContent='Sign in';go.onclick=()=>{const child=window.open('about:blank');child.document.body.innerHTML='<button id=allow onclick=\"window.close()\">Allow</button>';document.querySelector('#s').textContent='Opened'};document.body.append(go);return 1}"}),
+    );
+    let (opened, _) = tabs.act(
+        &opener,
+        json!({"kind":"click","target":css("#signin")}),
+        Some(shows("#s", "Opened")),
+        5000,
+    );
+    assert_eq!(opened["outcome"], "verified_complete", "{opened}");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let popup = loop {
+        let listed = tabs.ok("browser.tabs", json!({}));
+        let opened = listed["tabs"].as_array().unwrap().iter().find_map(|tab| {
+            tab["id"]
+                .as_str()
+                .filter(|id| !before.contains(&(*id).to_owned()))
+        });
+        if let Some(opened) = opened {
+            break opened.to_owned();
+        }
+        assert!(Instant::now() < deadline, "{listed}");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let (record, _) = tabs.act(
+        &popup,
+        json!({"kind":"click","target":css("#allow")}),
+        Some(shows("#s", "Signed in")),
+        3000,
+    );
+    assert_eq!(record["error_code"], "action_timeout", "{record}");
+    assert_eq!(record["outcome"], "outcome_unknown", "{record}");
+    for (method, params) in [
+        ("info", json!({"pageId":popup})),
+        ("eval", json!({"pageId":popup,"code":"1"})),
+        ("agent.observe", json!({"pageId":popup})),
+        ("browser.close_tab", json!({"pageId":popup})),
+    ] {
+        let (reply, _) = tabs.call(method, params);
+        assert_eq!(reply["error"]["code"], "Cdp", "{method}: {reply}");
+        assert_eq!(
+            reply["error"]["data"]["detail"]["code"], "target_closed",
+            "{method}: {reply}"
+        );
+    }
+    tabs.title(&opener, QUICK);
+    tabs.finish();
+}

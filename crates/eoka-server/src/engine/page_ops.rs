@@ -363,16 +363,9 @@ async fn until_satisfied(page: &Page, args: &WaitArgs) -> Answer {
         return Ok(Reply::text("Readiness condition satisfied"));
     }
     if let Some(text) = args.text.as_deref() {
-        across_navigations(
-            timeout,
-            || format!("Element with text '{text}' not found within {timeout}ms"),
-            || request_new_document(page),
-            |left| {
-                page.wait_until(Expectation::visible(LocatorSpec::text(text)))
-                    .timeout(left)
-                    .into_future()
-            },
-        )
+        until_shown(page, &LocatorSpec::text(text), true, timeout, || {
+            format!("Element with text '{text}' not found within {timeout}ms")
+        })
         .await?;
         return Ok(Reply::text(format!("Text \"{text}\" appeared")));
     }
@@ -389,30 +382,16 @@ async fn until_satisfied(page: &Page, args: &WaitArgs) -> Answer {
                 "attached"
             }
             WaitSelectorState::Visible => {
-                across_navigations(
-                    timeout,
-                    || format!("Element '{selector}' not visible within {timeout}ms"),
-                    || request_new_document(page),
-                    |left| {
-                        page.wait_until(Expectation::visible(LocatorSpec::css(selector)))
-                            .timeout(left)
-                            .into_future()
-                    },
-                )
+                until_shown(page, &LocatorSpec::css(selector), true, timeout, || {
+                    format!("Element '{selector}' not visible within {timeout}ms")
+                })
                 .await?;
                 "visible"
             }
             WaitSelectorState::Hidden => {
-                across_navigations(
-                    timeout,
-                    || format!("Element '{selector}' still visible after {timeout}ms"),
-                    || request_new_document(page),
-                    |left| {
-                        page.wait_until(Expectation::hidden(LocatorSpec::css(selector)))
-                            .timeout(left)
-                            .into_future()
-                    },
-                )
+                until_shown(page, &LocatorSpec::css(selector), false, timeout, || {
+                    format!("Element '{selector}' still visible after {timeout}ms")
+                })
                 .await?;
                 "hidden"
             }
@@ -439,6 +418,61 @@ async fn until_satisfied(page: &Page, args: &WaitArgs) -> Answer {
 const LOAD_QUIET: Duration = Duration::from_millis(500);
 const NAVIGATION_RETRY: Duration = Duration::from_millis(100);
 const ATTACHED_POLL: Duration = Duration::from_millis(50);
+
+const MANY_MATCHES_POLL: Duration = Duration::from_millis(100);
+const MATCHES_LOOKED_AT: usize = 50;
+
+async fn until_shown(
+    page: &Page,
+    target: &LocatorSpec,
+    shown: bool,
+    timeout: u64,
+    missed: impl Fn() -> String,
+) -> Result<(), ServerError> {
+    let expectation = if shown {
+        Expectation::visible(target.clone())
+    } else {
+        Expectation::hidden(target.clone())
+    };
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout);
+    loop {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let waited = across_navigations(
+            left.as_millis() as u64,
+            &missed,
+            || request_new_document(page),
+            |left| {
+                page.wait_until(expectation.clone())
+                    .timeout(left)
+                    .into_future()
+            },
+        )
+        .await;
+        match waited {
+            Err(error) if error.detail().code == eoka::ErrorCode::AmbiguousTarget.as_str() => {
+                if any_shown(page, target)
+                    .await
+                    .is_ok_and(|any| any == Some(shown))
+                {
+                    return Ok(());
+                }
+            }
+            waited => return waited.map(drop),
+        }
+        tokio::time::sleep(MANY_MATCHES_POLL).await;
+    }
+}
+
+async fn any_shown(page: &Page, target: &LocatorSpec) -> eoka::Result<Option<bool>> {
+    let matches = page.locator(target.clone()).count().await?;
+    for index in 0..matches.min(MATCHES_LOOKED_AT) {
+        let state = page.locator(target.clone()).nth(index).state().await?;
+        if state.is_some_and(|state| state.visible) {
+            return Ok(Some(true));
+        }
+    }
+    Ok((matches <= MATCHES_LOOKED_AT).then_some(false))
+}
 
 async fn attached(page: &Page, selector: &str, timeout: u64) -> Result<(), ServerError> {
     let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout);

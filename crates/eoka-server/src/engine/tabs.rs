@@ -179,7 +179,9 @@ impl Engine {
         if let Some(session) = closing_session {
             self.disable_fetch_sessions(&[session]).await;
         }
-        self.sync_current_target_features().await?;
+        if self.current_page().is_some() {
+            self.sync_current_target_features().await?;
+        }
         Ok(Reply::text(format!("Closed tab [{tab_id}]")))
     }
 }
