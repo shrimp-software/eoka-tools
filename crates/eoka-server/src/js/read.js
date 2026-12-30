@@ -125,6 +125,7 @@ function (options, ...nodes) {
     function href(anchor) {
         const raw = anchor.getAttribute('href');
         if (!raw || raw.startsWith('javascript:')) return '';
+        if (isLocalPath(raw)) return raw === location.pathname && !location.search ? '' : raw;
         let url;
         try { url = new URL(raw, document.baseURI); } catch { return ''; }
         if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== 'mailto:') return '';

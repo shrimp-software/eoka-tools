@@ -5,23 +5,32 @@ function (options, ...nodes) {
     const skipped = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'SVG', 'CANVAS', 'OPTION', 'DATALIST', 'SELECT', 'TEXTAREA']);
     const gridRoles = new Set(['grid', 'table', 'treegrid']);
     const cellRoles = new Set(['gridcell', 'cell', 'rowheader', 'columnheader']);
+    const blocks = new Set(['DIV', 'P', 'LI', 'TD', 'TH', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TR', 'DT', 'DD', 'SECTION', 'ARTICLE']);
     let truncated = false;
+    function plain(node) {
+        return node.tagName !== 'SLOT' && !rootOf(node);
+    }
     function* elementChildren(node) {
         for (const child of children(node)) if (child.nodeType === Node.ELEMENT_NODE) yield child;
     }
-    function* walk(node, depth = 0) {
-        for (const child of elementChildren(node)) {
-            if (skipped.has(child.tagName.toUpperCase())) continue;
-            yield child;
-            if (depth < 64) yield* walk(child, depth + 1);
+    function descend(node, into, depth = 0) {
+        function visit(child) {
+            if (skipped.has(child.tagName.toUpperCase())) return;
+            into.push(child);
+            if (depth < 64) descend(child, into, depth + 1);
         }
+        if (plain(node)) for (let child = node.firstElementChild; child; child = child.nextElementSibling) visit(child);
+        else for (const child of elementChildren(node)) visit(child);
+        return into;
     }
     function clean(text) {
-        return text.replace(/\s+/g, ' ').trim();
+        const trimmed = text.trim();
+        return /[^\S ]|  /.test(trimmed) ? trimmed.replace(/\s+/g, ' ') : trimmed;
     }
     function href(anchor) {
         const raw = anchor.getAttribute('href');
         if (!raw || raw.startsWith('javascript:') || raw === '#') return '';
+        if (isLocalPath(raw)) return raw;
         let url;
         try { url = new URL(raw, document.baseURI); } catch { return ''; }
         if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== 'mailto:' && url.protocol !== 'tel:') return '';
@@ -39,14 +48,17 @@ function (options, ...nodes) {
         if (tag === 'INPUT') return node.type === 'button' || node.type === 'submit' ? node.value : '';
         let result = '';
         for (const child of children(node)) result += text(child);
-        return /^(DIV|P|LI|TD|TH|H[1-6]|TR|DT|DD|SECTION|ARTICLE)$/.test(tag) ? ` ${result} ` : result;
+        return blocks.has(tag) ? ` ${result} ` : result;
     }
+    const framed = new Map();
     function inChrome(element) {
-        if (options.full) return false;
-        for (let node = element; node; node = node.parentElement || node.parentNode?.host) {
-            if (node.nodeType === Node.ELEMENT_NODE && node.matches(chrome) && !node.closest('main,article,[role=main]')) return true;
+        if (options.full || !element) return false;
+        let inside = framed.get(element);
+        if (inside === undefined) {
+            inside = element.matches(chrome) && !element.closest('main,article,[role=main]') || inChrome(element.parentElement || element.parentNode?.host);
+            framed.set(element, inside);
         }
-        return false;
+        return inside;
     }
     function label(element) {
         const caption = element.tagName === 'TABLE' && element.caption ? clean(text(element.caption)) : '';
@@ -101,7 +113,15 @@ function (options, ...nodes) {
         }
         return parts.join(' > ');
     }
+    const classesOf = new Map();
     function stableClasses(element) {
+        const given = element.getAttribute('class');
+        if (!given) return '';
+        let stable = classesOf.get(given);
+        if (stable === undefined) classesOf.set(given, stable = settledClasses(element));
+        return stable;
+    }
+    function settledClasses(element) {
         return [...element.classList].filter((name) => !/\d{2}|^(active|selected|odd|even|first|last|hover|focus|open|current|is-|has-)/i.test(name)).sort().join('.');
     }
     function signature(element) {
@@ -119,7 +139,7 @@ function (options, ...nodes) {
     const groups = [];
     const fields = {};
     function readCell(cell) {
-        const links = [...cell.querySelectorAll('a[href]')].filter(shown);
+        const links = cell.firstElementChild ? [...cell.querySelectorAll('a[href]')].filter(shown) : [];
         return { value: shown(cell) ? clean(text(cell)) : '', link: links.length === 1 ? href(links[0]) : '' };
     }
     function tableGroup(table, head) {
@@ -308,23 +328,32 @@ function (options, ...nodes) {
         const label = clean(spaced(sibling)).replace(/\s*:$/, '');
         return label.length <= 40 && /\p{L}/u.test(label) ? label : '';
     }
+    const namesOf = new Map();
     function nameFromKey(key) {
+        let name = namesOf.get(key);
+        if (name === undefined) namesOf.set(key, name = lastName(key));
+        return name;
+    }
+    function lastName(key) {
         const last = key.split('/').pop().replace(/^\d+:/, '').replace(/[#@].*/, '');
         const [tag, ...classes] = last.split('.');
         const word = classes.find((name) => /^[A-Za-z][A-Za-z_-]{2,30}$/.test(name) && !/^(css|sc|jsx|svelte|ng)-/.test(name));
         return word || (tag || 'text').toLowerCase();
     }
     function listGroup(container, members) {
-        const items = members.map((chunk) => {
+        const items = [];
+        let unread = 0;
+        for (const [read, chunk] of members.entries()) {
             const out = [];
             chunk.forEach((element, index) => leaves(element, index, out, '', 0));
+            if (performance.now() > deadline && items.length >= 3) { truncated = true; unread = members.length - read; break; }
             const values = new Map();
             for (const entry of out) {
                 const previous = values.get(entry.key);
                 values.set(entry.key, previous ? { ...previous, value: `${previous.value} ${entry.value}` } : entry);
             }
-            return values;
-        }).filter((values) => values.size);
+            if (values.size) items.push(values);
+        }
         if (items.length < 3) return;
         const order = [];
         const presence = new Map();
@@ -358,7 +387,7 @@ function (options, ...nodes) {
         const length = rows.reduce((sum, row) => sum + row.join('').length, 0) / rows.length;
         const linkOnly = keys.length <= 2 && keys.some(([, entry]) => entry.name.endsWith(' url'));
         const constants = [...constant].filter((key) => !key.includes('@')).map((key) => items.find((values) => values.has(key)).get(key).value);
-        groups.push({ element: container, kind: 'list', constants, lines: () => members.map(([first]) => first), columns, rows, score: rows.length * Math.min(columns.length, 6) * Math.sqrt(Math.min(length, 400)) / (linkOnly ? 3 : 1) });
+        groups.push({ element: container, kind: 'list', unread, constants, lines: () => members.map(([first]) => first), columns, rows, score: rows.length * Math.min(columns.length, 6) * Math.sqrt(Math.min(length, 400)) / (linkOnly ? 3 : 1) });
     }
     function alike(child, model) {
         if (child.tagName !== model.tagName) return false;
@@ -465,17 +494,18 @@ function (options, ...nodes) {
     let scope;
     try { scope = options.selector ? document.querySelector(options.selector) : document.body || document.documentElement; } catch { return { found: false, invalid_selector: true, groups: [], fields: {}, structured: [], truncated: false }; }
     if (!scope) return { found: false, groups: [], fields: {}, structured: [], truncated: false };
-    const all = [scope, ...walk(scope)];
+    const all = descend(scope, [scope]);
     const tables = options.selector ? [...document.querySelectorAll('table')] : all.filter((element) => element.tagName === 'TABLE');
     const heads = splitHeads(tables.filter(shown));
     const spent = new Set(heads.values());
     for (const element of all) {
         if (performance.now() > deadline) { truncated = true; break; }
         if (spent.has(element)) continue;
+        if (element.childElementCount < 3 && plain(element) && !['TABLE', 'DL'].includes(element.tagName) && !gridRoles.has(element.getAttribute('role'))) continue;
         if (element !== scope && inChrome(element)) continue;
         if (element.tagName === 'TABLE') { if (shown(element)) tableGroup(element, heads.get(element)); continue; }
         if (gridRoles.has(element.getAttribute('role')) && shown(element) && gridGroup(element)) {
-            for (const inner of walk(element)) spent.add(inner);
+            for (const inner of descend(element, [])) spent.add(inner);
             continue;
         }
         if (element.tagName === 'TR' || element.tagName === 'TBODY' && groups.some((group) => group.element === element.parentElement)) continue;

@@ -14,17 +14,20 @@ function hostCount() {
 function rootOf(element) {
     return element.shadowRoot || closedRoots.get(element) || null;
 }
-function* children(node) {
+function children(node) {
     if (node.nodeType === Node.ELEMENT_NODE) {
         if (node.tagName === 'SLOT') {
             const assigned = node.assignedNodes({ flatten: true });
-            yield* assigned.length ? assigned : node.childNodes;
-            return;
+            return assigned.length ? assigned : node.childNodes;
         }
         const root = rootOf(node);
-        if (root) { yield* root.childNodes; return; }
+        if (root) return root.childNodes;
     }
-    yield* node.childNodes;
+    return node.childNodes;
+}
+const localBase = /^https?:/.test(document.baseURI) && new URL(document.baseURI).origin === location.origin;
+function isLocalPath(raw) {
+    return localBase && /^(?:\/[\w-]+(?:\.[\w-]+)*)+\/?$/.test(raw);
 }
 function cellsOf(row) {
     return [...row.children].filter((cell) => cell.tagName === 'TD' || cell.tagName === 'TH');
