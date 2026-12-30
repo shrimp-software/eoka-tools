@@ -452,7 +452,9 @@ class ActionReceipt(TypedDict):
     download_guid: NotRequired[str | None]
     """Native GUID observed for a download expectation."""
     effect: NotRequired[Literal["none", "dom_change", "value_change", "same_document_navigation", "navigation", "form_submit", "download", "new_tab"] | None]
-    """What a click without an expectation visibly did; absent otherwise."""
+    """What a click without an expectation visibly did, or `ValueChange` when the page
+    keeps a filled value in its own format ("4242 4242 ..."); absent otherwise.
+    """
     elapsed_ms: int
     """Elapsed wall-clock time."""
     finished_at_ms: int

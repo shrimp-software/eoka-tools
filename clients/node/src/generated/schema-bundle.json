@@ -560,7 +560,7 @@
             }
           ],
           "default": null,
-          "description": "What a click without an expectation visibly did; absent otherwise."
+          "description": "What a click without an expectation visibly did, or `ValueChange` when\nthe page keeps a filled value in its own format (\"4242 4242 ...\");\nabsent otherwise."
         },
         "elapsed_ms": {
           "description": "Elapsed wall-clock time.",
@@ -1679,7 +1679,7 @@
       ]
     },
     "ClickEffect": {
-      "description": "What a click without an expectation visibly did in a short window\nafter dispatch. A hint for exploration, never proof of completion.",
+      "description": "What a click without an expectation visibly did in a short window\nafter dispatch. A hint for exploration, never proof of completion.\nOn a verified fill, `ValueChange` says that the page reformatted the value.",
       "oneOf": [
         {
           "const": "none",
@@ -13850,7 +13850,7 @@
             }
           ],
           "default": null,
-          "description": "What a click without an expectation visibly did; absent otherwise."
+          "description": "What a click without an expectation visibly did, or `ValueChange` when\nthe page keeps a filled value in its own format (\"4242 4242 ...\");\nabsent otherwise."
         },
         "elapsed_ms": {
           "description": "Elapsed wall-clock time.",
