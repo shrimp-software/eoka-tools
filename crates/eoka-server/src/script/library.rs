@@ -57,6 +57,32 @@ pub(crate) fn site(url: &str) -> Option<String> {
     Some(host.strip_prefix("www.").map(str::to_owned).unwrap_or(host))
 }
 
+fn entry(yaml: &str, key: &str) -> Option<Yaml> {
+    let mut lines = yaml.split_inclusive('\n');
+    let first = lines.find(|line| {
+        line.strip_prefix(key)
+            .is_some_and(|rest| rest.starts_with(':'))
+    })?;
+    let below = lines.take_while(|line| line.starts_with([' ', '-', '#', '\r', '\n']));
+    let block: String = std::iter::once(first).chain(below).collect();
+    let mut entry: Mapping = serde_yaml::from_str(&block).ok()?;
+    entry.remove(key)
+}
+
+pub(crate) fn names_another_site(yaml: &str, address: &[&str], wanted: Option<&str>) -> bool {
+    let Some((key, nested)) = address.split_first() else {
+        return false;
+    };
+    let named = entry(yaml, key).and_then(|entry| {
+        nested
+            .iter()
+            .try_fold(&entry, |value, key| value.get(*key))?
+            .as_str()
+            .and_then(site)
+    });
+    named.is_some_and(|named| Some(named.as_str()) != wanted)
+}
+
 fn text(document: &Mapping, key: &str) -> Option<String> {
     document.get(key)?.as_str().map(str::to_owned)
 }
@@ -148,7 +174,13 @@ pub fn list_in(directory: &Path, url: Option<&str>) -> ScriptList {
                 return None;
             }
             let name = path.file_stem()?.to_str()?.to_owned();
-            describe(name, &std::fs::read_to_string(&path).ok()?)
+            let yaml = std::fs::read_to_string(&path).ok()?;
+            if wanted.as_ref().is_some_and(|wanted| {
+                names_another_site(&yaml, &["target", "url"], wanted.as_deref())
+            }) {
+                return None;
+            }
+            describe(name, &yaml)
         })
         .filter(|script| {
             wanted

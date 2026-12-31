@@ -1037,7 +1037,7 @@ async fn a_page_that_changes_between_pieces_does_not_mix_two_texts() {
     )
     .await;
     done(&client, "exec", json!({"code": "() => { let added = 0; const add = (count) => { let rows = ''; for (let i = 0; i < count; i++) rows += '<p>Row ' + added++ + ' of the feed</p>'; document.body.insertAdjacentHTML('afterbegin', rows); }; add(6000); setInterval(() => add(1), 20); }"})).await;
-    for tool in ["page_text", "content", "snapshot"] {
+    for tool in ["page_text", "read", "content", "snapshot"] {
         let mut joined = String::new();
         let mut totals = std::collections::BTreeSet::new();
         loop {
