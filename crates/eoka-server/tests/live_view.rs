@@ -177,3 +177,25 @@ async fn stopping_the_live_view_cancels_an_open_handoff() {
     assert_eq!(waited.handoff.unwrap().state, HandoffState::Cancelled);
     browser.close().await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome; the live view names the page it shows"]
+async fn the_live_view_names_a_page_opened_right_after_another() {
+    let browser = Browser::launch().await.unwrap();
+    let page = browser.new_blank_page().await.unwrap();
+    let live = Live::default();
+    let view = live.start(&page, Some(false)).await.unwrap();
+    let mut viewer = connect(&view.url, None).await.unwrap();
+    next_of(&mut viewer, "frame").await;
+
+    for title in ["first", "second", "third"] {
+        page.goto(format!("data:text/html,<title>{title}</title><h1>{title}"))
+            .await
+            .unwrap();
+        next_of(&mut viewer, "frame").await;
+    }
+    next_where(&mut viewer, "status", |status| status["title"] == "third").await;
+
+    live.stop().await;
+    browser.close().await.unwrap();
+}

@@ -120,16 +120,18 @@ impl Attached {
     }
 
     fn refresh_meta(&mut self, shared: &Arc<Shared>) {
-        if self
-            .meta_read
-            .is_some_and(|read| read.elapsed() < PAGE_META_INTERVAL)
-        {
+        let now = Instant::now();
+        if self.meta_read.is_some_and(|planned| planned > now) {
             return;
         }
-        self.meta_read = Some(Instant::now());
+        let at = self
+            .meta_read
+            .map_or(now, |last| now.max(last + PAGE_META_INTERVAL));
+        self.meta_read = Some(at);
         let shared = shared.clone();
         let read = read_page_meta(self.focus.transport.clone(), self.focus.target_id.clone());
         self.background.push(Box::pin(async move {
+            tokio::time::sleep_until(at.into()).await;
             if let Some(meta) = read.await {
                 shared.page.send_if_modified(|current| {
                     let changed = *current != meta;
