@@ -84,6 +84,16 @@ fn text(value: &Value) -> String {
     }
 }
 
+fn pairs(name: &str, value: &Value) -> Vec<(String, String)> {
+    match value {
+        Value::Array(items) => items
+            .iter()
+            .map(|item| (name.to_owned(), text(item)))
+            .collect(),
+        single => vec![(name.to_owned(), text(single))],
+    }
+}
+
 pub fn values(
     endpoint: &ApiEndpoint,
     args: &Map<String, Value>,
@@ -135,7 +145,7 @@ pub fn prepare(
                 &utf8_percent_encode(&text(&value), NON_ALPHANUMERIC).to_string(),
             );
         }
-        ApiLocation::Query => query.push((name.to_owned(), text(&value))),
+        ApiLocation::Query => query.extend(pairs(name, &value)),
         ApiLocation::Body => {
             body.insert(name.to_owned(), value);
         }
@@ -174,7 +184,7 @@ pub fn prepare(
         Some(ApiBody::Json) => Some(Value::Object(body).to_string()),
         Some(ApiBody::Form) => Some(
             url::form_urlencoded::Serializer::new(String::new())
-                .extend_pairs(body.iter().map(|(name, value)| (name, text(value))))
+                .extend_pairs(body.iter().flat_map(|(name, value)| pairs(name, value)))
                 .finish(),
         ),
         None => None,

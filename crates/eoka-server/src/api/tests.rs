@@ -510,3 +510,90 @@ fn typescript_names_survive_odd_endpoint_and_param_names() {
     assert!(module.contains("export function myShopApi("));
     assert!(module.contains("    endpoint2faCheck: (args: Endpoint2faCheckArgs, "));
 }
+
+fn sent(exchange: &Exchange, given: Value) -> (Prepared, Vec<String>) {
+    let (spec, warnings) = compile("shop", std::slice::from_ref(exchange), &clues());
+    let endpoint = spec.endpoints.values().next().unwrap();
+    let filled = values(endpoint, &args(given)).unwrap();
+    (prepare(&spec, endpoint, &filled, &[]).unwrap(), warnings)
+}
+
+#[test]
+fn a_call_keeps_the_path_as_the_page_wrote_it() {
+    for (path, given) in [
+        ("/api/items/", json!({})),
+        ("/api/items/7/", json!({"item_id": 7})),
+        ("/projects/group%2Fproject/issues", json!({})),
+        ("/npm/a%3Fb%23c/100%25", json!({})),
+        (
+            "/projects/group%2Fproject/12",
+            json!({"group_project_id": 12}),
+        ),
+        ("/", json!({})),
+    ] {
+        let (prepared, _) = sent(&get(path, json!({})), given);
+        assert_eq!(prepared.url, format!("{SITE}{path}"));
+    }
+    let (spec, _) = compile("shop", &[get("/api/items/7/", json!({}))], &clues());
+    assert_eq!(spec.endpoints["get_item"].path, "/api/items/{item_id}/");
+}
+
+#[test]
+fn a_param_sent_several_times_is_a_list() {
+    let exchanges = [
+        get("/api/items?tag=a&tag=2&sort=up", json!({})),
+        get("/api/items?tag=c&sort=up", json!({})),
+    ];
+    let (spec, _) = compile("shop", &exchanges, &clues());
+    let items = &spec.endpoints["items"];
+    assert_eq!(items.params["tag"].kind, ApiType::Array);
+    let url = |given: Value| {
+        let filled = values(items, &args(given)).unwrap();
+        prepare(&spec, items, &filled, &[]).unwrap().url
+    };
+    let all = format!("{SITE}/api/items?sort=up&tag=a&tag=2");
+    assert_eq!(url(json!({})), all);
+    let one = format!("{SITE}/api/items?sort=up&tag=x");
+    assert_eq!(url(json!({"tag": ["x"]})), one);
+
+    let form = post(
+        "/save",
+        &[("content-type", "application/x-www-form-urlencoded")],
+        "color=red&color=blue&name=x",
+        json!({}),
+    );
+    let (prepared, _) = sent(&form, json!({}));
+    let body = "color=red&color=blue&name=x";
+    assert_eq!(prepared.body.as_deref(), Some(body));
+}
+
+#[test]
+fn an_id_in_the_path_and_in_the_body_are_two_params() {
+    let json_type = [("content-type", "application/json")];
+    let update = post(
+        "/api/orders/7",
+        &json_type,
+        r#"{"order_id":7,"note":"x"}"#,
+        json!({}),
+    );
+    let (prepared, _) = sent(&update, json!({"path_order_id": 8, "order_id": 9}));
+    assert_eq!(prepared.url, format!("{SITE}/api/orders/8"));
+    let body = r#"{"note":"x","order_id":9}"#;
+    assert_eq!(prepared.body.as_deref(), Some(body));
+
+    let twice = post("/api/save?draft=1", &json_type, r#"{"draft":2}"#, json!({}));
+    let (prepared, warnings) = sent(&twice, json!({}));
+    assert_eq!(prepared.url, format!("{SITE}/api/save?draft=1"));
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+}
+
+#[test]
+fn a_field_that_was_null_once_keeps_its_type() {
+    let json_type = [("content-type", "application/json")];
+    let save = |body| post("/api/save", &json_type, body, json!({}));
+    let exchanges = [save(r#"{"parent":null}"#), save(r#"{"parent":5}"#)];
+    let (spec, _) = compile("shop", &exchanges, &clues());
+    let parent = &spec.endpoints["post_save"].params["parent"];
+    assert_eq!(parent.kind, ApiType::Integer);
+}
+

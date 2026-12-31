@@ -399,13 +399,16 @@ non-JSON answers are left out and counted in `warnings`.
 - Query, JSON and form body fields become params. A value the session typed,
   a path id or a field named like an id is required. The rest default to what
   the page sent. A field missing from some calls is optional with no default.
+  A param sent several times in one request (`tag=a&tag=b`) takes a list. A path
+  id whose name is also a query or body field becomes `path_NAME`.
 - A header, query or body value found in a cookie, a `<meta>` tag, a named
   `<input>` or a storage key (also after `Bearer `) is a token. Tokens are read
   fresh on each call: cookies and storage from the browser, meta and input
   values from the API's page, fetched without rendering and cached until a
   call is refused.
 - Pagination: a param whose value appeared in an earlier response is a cursor
-  (the response's JSON pointer is saved); `page`/`p` and `offset`/`start`/`skip`
+  (the response's JSON pointer is saved), unless the answer to that very call
+  holds the same value there, as an echoed page size or a total does; `page`/`p` and `offset`/`start`/`skip`
   integers are page numbers and offsets.
 - `returns` is a JSON Schema inferred from the responses.
 

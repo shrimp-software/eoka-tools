@@ -68,6 +68,12 @@ enum Segment {
     Variable(String),
 }
 
+impl Segment {
+    fn is_empty(&self) -> bool {
+        matches!(self, Self::Fixed(text) if text.is_empty())
+    }
+}
+
 pub fn compile(name: &str, exchanges: &[Exchange], clues: &Clues) -> (ApiSpec, Vec<String>) {
     let mut warnings = Vec::new();
     let page = url::Url::parse(&clues.page).ok();
@@ -125,12 +131,7 @@ pub fn compile(name: &str, exchanges: &[Exchange], clues: &Clues) -> (ApiSpec, V
         };
         let path: Vec<String> = url
             .path_segments()
-            .map(|segments| {
-                segments
-                    .filter(|segment| !segment.is_empty())
-                    .map(decoded)
-                    .collect()
-            })
+            .map(|segments| segments.map(str::to_owned).collect())
             .unwrap_or_default();
         let segments = template(&path);
         let operation = body
@@ -177,7 +178,8 @@ pub fn compile(name: &str, exchanges: &[Exchange], clues: &Clues) -> (ApiSpec, V
         ));
     }
     let mut endpoints = BTreeMap::new();
-    for group in &groups {
+    for group in &mut groups {
+        rename_shared_path_params(group);
         let endpoint = endpoint(group, clues, &mut warnings);
         let mut name = tool_name(group);
         let stem = name.clone();
@@ -257,9 +259,11 @@ fn request_body(exchange: &Exchange) -> RequestBody {
         return RequestBody::Fields(ApiBody::Json, fields);
     }
     if content_type.contains("x-www-form-urlencoded") {
-        let fields = url::form_urlencoded::parse(text.as_bytes())
-            .map(|(k, v)| (k.into_owned(), Value::String(v.into_owned())))
+        let pairs: Vec<(String, String)> = url::form_urlencoded::parse(text.as_bytes())
+            .into_owned()
             .collect();
+        let repeated = repeated(std::iter::once(&pairs));
+        let fields = grouped(&pairs, &repeated).into_iter().collect();
         return RequestBody::Fields(ApiBody::Form, fields);
     }
     RequestBody::Unreadable
@@ -275,7 +279,9 @@ fn id_like(segment: &str) -> bool {
 }
 
 fn singular(word: &str) -> String {
-    let word = word.to_ascii_lowercase().replace('-', "_");
+    let word = word
+        .to_ascii_lowercase()
+        .replace(|c: char| !c.is_alphanumeric(), "_");
     if let Some(stem) = word.strip_suffix("ies") {
         return format!("{stem}y");
     }
@@ -290,16 +296,17 @@ fn template(path: &[String]) -> Vec<Segment> {
     path.iter()
         .enumerate()
         .map(|(i, segment)| {
-            if !id_like(segment) {
+            if !id_like(&decoded(segment)) {
                 return Segment::Fixed(segment.clone());
             }
             let stem = i
                 .checked_sub(1)
                 .and_then(|before| path.get(before))
-                .filter(|before| !id_like(before))
+                .map(|before| decoded(before))
+                .filter(|before| !before.is_empty() && !id_like(before))
                 .map_or_else(
                     || "id".to_owned(),
-                    |before| format!("{}_id", singular(before)),
+                    |before| format!("{}_id", singular(&before)),
                 );
             let mut name = stem.clone();
             let mut n = 2;
@@ -310,6 +317,25 @@ fn template(path: &[String]) -> Vec<Segment> {
             Segment::Variable(name)
         })
         .collect()
+}
+
+fn rename_shared_path_params(group: &mut Group) {
+    let mut taken: HashSet<String> = group
+        .samples
+        .iter()
+        .flat_map(|sample| {
+            let body = sample.body.iter().flat_map(|(_, body)| body.keys());
+            sample.query.iter().map(|(name, _)| name).chain(body)
+        })
+        .cloned()
+        .collect();
+    for segment in &mut group.segments {
+        if let Segment::Variable(name) = segment {
+            while !taken.insert(name.clone()) {
+                name.insert_str(0, "path_");
+            }
+        }
+    }
 }
 
 fn ignored_segment(segment: &str) -> bool {
@@ -348,6 +374,7 @@ fn tool_name(group: &Group) -> String {
     for (i, segment) in group.segments.iter().enumerate() {
         match segment {
             Segment::Fixed(text) if !ignored_segment(text) => {
+                let text = &decoded(text);
                 let before_variable =
                     matches!(group.segments.get(i + 1), Some(Segment::Variable(_)));
                 let word = if before_variable {
@@ -360,7 +387,10 @@ fn tool_name(group: &Group) -> String {
             _ => {}
         }
     }
-    let ends_with_variable = matches!(group.segments.last(), Some(Segment::Variable(_)));
+    let ends_with_variable = matches!(
+        group.segments.iter().rfind(|segment| !segment.is_empty()),
+        Some(Segment::Variable(_))
+    );
     let verb = match group.method.as_str() {
         "GET" if ends_with_variable => "get",
         "GET" => "",
@@ -409,14 +439,17 @@ fn scalar(text: &str) -> Value {
 }
 
 fn kind_of(values: &[Value]) -> ApiType {
-    let mut kinds = values.iter().map(|value| match value {
-        Value::Bool(_) => ApiType::Boolean,
-        Value::Number(number) if number.is_i64() || number.is_u64() => ApiType::Integer,
-        Value::Number(_) => ApiType::Number,
-        Value::Array(_) => ApiType::Array,
-        Value::Object(_) => ApiType::Object,
-        Value::String(_) | Value::Null => ApiType::String,
-    });
+    let mut kinds = values
+        .iter()
+        .filter(|value| !value.is_null())
+        .map(|value| match value {
+            Value::Bool(_) => ApiType::Boolean,
+            Value::Number(number) if number.is_i64() || number.is_u64() => ApiType::Integer,
+            Value::Number(_) => ApiType::Number,
+            Value::Array(_) => ApiType::Array,
+            Value::Object(_) => ApiType::Object,
+            Value::String(_) | Value::Null => ApiType::String,
+        });
     let Some(first) = kinds.next() else {
         return ApiType::String;
     };
@@ -464,6 +497,54 @@ fn typed(value: &Value, clues: &Clues) -> bool {
         .is_some_and(|text| clues.typed.iter().any(|typed| typed == text))
 }
 
+fn repeated<'a>(sent: impl Iterator<Item = &'a Vec<(String, String)>>) -> HashSet<String> {
+    sent.flat_map(|pairs| {
+        let mut once = HashSet::new();
+        pairs
+            .iter()
+            .filter(move |(name, _)| !once.insert(name))
+            .map(|(name, _)| name.clone())
+    })
+    .collect()
+}
+
+fn grouped(pairs: &[(String, String)], repeated: &HashSet<String>) -> BTreeMap<String, Value> {
+    let mut values = BTreeMap::new();
+    for (name, text) in pairs {
+        if repeated.contains(name) {
+            if let Value::Array(items) = values
+                .entry(name.clone())
+                .or_insert_with(|| Value::Array(Vec::new()))
+            {
+                items.push(scalar(text));
+            }
+        } else {
+            values.insert(name.clone(), scalar(text));
+        }
+    }
+    values
+}
+
+fn sent_twice(group: &Group) -> impl Iterator<Item = &String> {
+    let names: BTreeSet<&String> = group
+        .samples
+        .iter()
+        .filter_map(|sample| Some((&sample.query, &sample.body.as_ref()?.1)))
+        .flat_map(|(query, body)| {
+            let queried = query.iter().map(|(name, _)| name);
+            queried.filter(|name| body.contains_key(*name))
+        })
+        .collect();
+    names.into_iter()
+}
+
+fn listed(value: &Value) -> Value {
+    match value {
+        Value::Array(_) => value.clone(),
+        single => Value::Array(vec![single.clone()]),
+    }
+}
+
 struct Field {
     location: ApiLocation,
     values: Vec<Option<Value>>,
@@ -472,6 +553,15 @@ struct Field {
 fn fields(group: &Group) -> BTreeMap<String, Field> {
     let mut fields: BTreeMap<String, Field> = BTreeMap::new();
     let count = group.samples.len();
+    let repeated_in_query = repeated(group.samples.iter().map(|sample| &sample.query));
+    let repeated_in_form: HashSet<&String> = group
+        .samples
+        .iter()
+        .filter_map(|sample| sample.body.as_ref())
+        .flat_map(|(_, body)| body.iter())
+        .filter(|(_, value)| value.is_array())
+        .map(|(name, _)| name)
+        .collect();
     let mut put = |name: &str, location: ApiLocation, index: usize, value: Value| {
         let field = fields.entry(name.to_owned()).or_insert_with(|| Field {
             location,
@@ -484,19 +574,22 @@ fn fields(group: &Group) -> BTreeMap<String, Field> {
     for (index, sample) in group.samples.iter().enumerate() {
         for (position, segment) in group.segments.iter().enumerate() {
             if let (Segment::Variable(name), Some(text)) = (segment, sample.path.get(position)) {
-                put(name, ApiLocation::Path, index, scalar(text));
+                put(name, ApiLocation::Path, index, scalar(&decoded(text)));
             }
         }
-        for (name, value) in &sample.query {
-            put(name, ApiLocation::Query, index, scalar(value));
+        for (name, value) in grouped(&sample.query, &repeated_in_query) {
+            put(&name, ApiLocation::Query, index, value);
         }
         if let Some((kind, body)) = &sample.body {
             for (name, value) in body {
-                let value = match (kind, value) {
-                    (ApiBody::Form, Value::String(text)) => scalar(text),
-                    _ => value.clone(),
+                let value = if *kind == ApiBody::Form && repeated_in_form.contains(name) {
+                    listed(value)
+                } else {
+                    value.clone()
                 };
-                put(name, ApiLocation::Body, index, value);
+                if !sample.query.iter().any(|(queried, _)| queried == name) {
+                    put(name, ApiLocation::Body, index, value);
+                }
             }
         }
     }
@@ -521,6 +614,12 @@ fn endpoint(group: &Group, clues: &Clues, warnings: &mut Vec<String>) -> ApiEndp
         group.samples.iter().map(|s| s.response.as_ref()).collect();
     let mut cursor: Option<(String, String)> = None;
     let fields = fields(group);
+    warnings.extend(sent_twice(group).map(|name| {
+        format!(
+            "{} {path}: {name} is both a query param and a body field; a call sends only the query param",
+            group.method
+        )
+    }));
     let first_seen = first_appearances(cursor_candidates(&fields), &responses);
     for (name, field) in fields {
         let present: Vec<Value> = field.values.iter().flatten().cloned().collect();
