@@ -639,7 +639,7 @@ fn endpoint(group: &Group, clues: &Clues, warnings: &mut Vec<String>) -> ApiEndp
             }
         }
         if cursor.is_none() && field.location != ApiLocation::Path {
-            if let Some(pointer) = cursor_pointer(&field.values, &responses, &first_seen) {
+            if let Some(pointer) = cursor_pointer(&name, &field.values, &responses, &first_seen) {
                 cursor = Some((name.clone(), pointer));
             }
         }
@@ -751,7 +751,18 @@ fn cursor_text(value: &Value) -> Option<String> {
     }
 }
 
+fn names_a_cursor(pointer: &str, param: &str) -> bool {
+    let key = pointer.rsplit('/').next().unwrap_or_default();
+    let lower = key.to_ascii_lowercase();
+    lower.contains("scroll")
+        || (key != param
+            && ["next", "cursor", "continu"]
+                .iter()
+                .any(|word| lower.contains(word)))
+}
+
 fn cursor_pointer(
+    param: &str,
     values: &[Option<Value>],
     responses: &[Option<&Value>],
     first_seen: &HashMap<String, Appearance>,
@@ -759,13 +770,14 @@ fn cursor_pointer(
     values.iter().enumerate().find_map(|(index, value)| {
         let wanted = value.as_ref().and_then(cursor_text)?;
         let handed_out_again = |pointer: &str| {
-            responses
-                .get(index)
-                .copied()
-                .flatten()
-                .and_then(|answer| answer.pointer(pointer))
-                .and_then(cursor_text)
-                .is_some_and(|text| text == wanted)
+            !names_a_cursor(pointer, param)
+                && responses
+                    .get(index)
+                    .copied()
+                    .flatten()
+                    .and_then(|answer| answer.pointer(pointer))
+                    .and_then(cursor_text)
+                    .is_some_and(|text| text == wanted)
         };
         first_seen
             .get(&wanted)
@@ -961,7 +973,7 @@ mod tests {
             for field in fields.values() {
                 let expected = searched_pointer(&field.values, &responses);
                 assert_eq!(
-                    cursor_pointer(&field.values, &responses, &first_seen),
+                    cursor_pointer("", &field.values, &responses, &first_seen),
                     expected,
                     "seed {seed}"
                 );
@@ -984,7 +996,12 @@ mod tests {
         let pointer = |sent: [Value; 3]| {
             let values = sent.map(Some);
             let unseen = values.iter().flatten().filter_map(cursor_text).collect();
-            cursor_pointer(&values, &responses, &first_appearances(unseen, &responses))
+            cursor_pointer(
+                "",
+                &values,
+                &responses,
+                &first_appearances(unseen, &responses),
+            )
         };
 
         assert_eq!(pointer([json!("b"), json!(7), json!(true)]), None);

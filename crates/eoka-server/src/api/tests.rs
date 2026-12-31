@@ -167,6 +167,24 @@ fn tokens_are_traced_to_their_source() {
 }
 
 #[test]
+fn a_cursor_that_stays_the_same_still_pages() {
+    let answer = |key: &str, value: &str, id: u32| json!({ key: value, "hits": [{ "id": id }] });
+    for (param, key, first) in [
+        ("scroll_id", "_scroll_id", "DXF1"),
+        ("since", "next_since", "t23"),
+    ] {
+        let exchanges = [
+            get("/api/hits", answer(key, first, 1)),
+            get(&format!("/api/hits?{param}={first}"), answer(key, first, 2)),
+        ];
+        let (spec, _) = compile("hits", &exchanges, &clues());
+        let paging = spec.endpoints.values().next().unwrap().pagination.clone();
+        let paging = paging.map(|paging| (paging.param, paging.next));
+        assert_eq!(paging, Some((param.to_owned(), Some(format!("/{key}")))));
+    }
+}
+
+#[test]
 fn page_and_cursor_pagination_are_detected() {
     let (spec, _) = compile("shop", &shop(), &clues());
     let page = spec.endpoints["search"].pagination.clone();
