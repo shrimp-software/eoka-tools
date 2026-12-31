@@ -184,44 +184,110 @@ fn primary_type(schema: &Value) -> &str {
     }
 }
 
+const CURRENCY_SIGNS: &str = "$€£¥₽₴₸₹₩₺₪฿₫";
+const CURRENCY_WORDS: &[&str] = &[
+    "chf", "czk", "dkk", "eur", "ft", "huf", "kr", "kč", "nok", "pln", "rub", "sek", "uah", "usd",
+    "zł", "грн", "руб",
+];
+
+fn first_word(text: &str) -> String {
+    text.trim_start()
+        .chars()
+        .take_while(|character| character.is_alphabetic())
+        .collect::<String>()
+        .to_lowercase()
+}
+
+fn starts_with_currency(text: &str) -> bool {
+    text.trim_start()
+        .starts_with(|sign| CURRENCY_SIGNS.contains(sign))
+        || CURRENCY_WORDS.contains(&first_word(text).as_str())
+}
+
+fn groups_thousands(before: &str, after: &[char]) -> bool {
+    let digits = before
+        .chars()
+        .rev()
+        .take_while(char::is_ascii_digit)
+        .count();
+    let spaced = before.contains(' ');
+    !before.contains([',', '.'])
+        && (digits == 3 || (digits < 3 && !spaced))
+        && after.len() >= 3
+        && after.iter().take(3).all(char::is_ascii_digit)
+        && !after.get(3).is_some_and(char::is_ascii_digit)
+}
+
+fn plain_digits(run: &str, euro: bool) -> String {
+    let run = run.replace([' ', '\'', '’'], "");
+    let Some(mark) = run
+        .chars()
+        .rev()
+        .find(|character| ",.".contains(*character))
+    else {
+        return run;
+    };
+    let other = if mark == ',' { '.' } else { ',' };
+    let mixed = run.contains(other);
+    let parts: Vec<String> = run
+        .split(mark)
+        .map(|part| part.replace(other, ""))
+        .collect();
+    let thousands = parts.iter().skip(1).all(|part| part.len() == 3);
+    match parts.as_slice() {
+        [whole, rest] => {
+            let grouped = !mixed && thousands && whole != "0" && (mark == ',' || euro);
+            format!("{whole}{}{rest}", if grouped { "" } else { "." })
+        }
+        [whole, rest, ..] if mark == '.' && !thousands => format!("{whole}.{rest}"),
+        _ => parts.concat(),
+    }
+}
+
 fn number(text: &str) -> Option<f64> {
     let characters: Vec<char> = text.chars().collect();
     let first = characters.iter().position(char::is_ascii_digit)?;
-    let negative = first > 0 && characters[first - 1] == '-';
-    let mut digits = String::from(if negative { "-" } else { "" });
+    let before: String = characters.iter().take(first).collect();
+    let negative = before
+        .trim_end_matches(|sign| CURRENCY_SIGNS.contains(sign))
+        .ends_with(['-', '−']);
+    let mut run = String::new();
     let mut end = first;
     while let Some(&character) = characters.get(end) {
-        let grouping =
-            character == ',' && characters.get(end + 1).is_some_and(char::is_ascii_digit);
-        let decimal = character == '.'
-            && !digits.contains('.')
-            && characters.get(end + 1).is_some_and(char::is_ascii_digit);
-        if character.is_ascii_digit() || decimal {
-            digits.push(character);
-        } else if !grouping {
+        let after = characters.get(end + 1..).unwrap_or_default();
+        let marks = matches!(character, ',' | '.' | '\'' | '’')
+            && after.first().is_some_and(char::is_ascii_digit);
+        if character.is_ascii_digit() || marks {
+            run.push(character);
+        } else if character.is_whitespace() && groups_thousands(&run, after) {
+            run.push(' ');
+        } else {
             break;
         }
         end += 1;
     }
-    let value: f64 = digits.parse().ok()?;
-    let rest: String = characters
-        .get(end..)
-        .unwrap_or_default()
-        .iter()
-        .collect::<String>()
-        .trim_start()
-        .to_lowercase();
-    let scale = if rest.starts_with("min") {
-        1.0
-    } else {
-        match rest.chars().next() {
-            Some('k') => 1e3,
-            Some('m') => 1e6,
-            Some('b') => 1e9,
-            _ => 1.0,
+    let mut rest: String = characters.get(end..).unwrap_or_default().iter().collect();
+    let leads = before.trim().is_empty()
+        || before
+            .trim_end()
+            .ends_with(|sign| CURRENCY_SIGNS.contains(sign));
+    if !leads && !run.contains([',', '.']) && !starts_with_currency(&rest) {
+        if let Some((head, tail)) = run.split_once(' ') {
+            rest = format!(" {tail}{rest}");
+            run = head.to_owned();
         }
+    }
+    let euro = text.contains('€') || first_word(&rest) == "eur";
+    let value: f64 = plain_digits(&run, euro).parse().ok()?;
+    let millions = rest.starts_with(['m', 'M']) || rest.trim_start().starts_with('M');
+    let scale = match first_word(&rest).as_str() {
+        "k" => 1e3,
+        "m" if millions => 1e6,
+        "mn" | "mio" | "million" | "millions" => 1e6,
+        "b" | "bn" | "billion" | "billions" => 1e9,
+        _ => 1.0,
     };
-    Some(value * scale)
+    Some(if negative { -value } else { value } * scale)
 }
 
 fn coerce(text: &str, schema: &Value) -> Value {
@@ -239,15 +305,18 @@ fn coerce(text: &str, schema: &Value) -> Value {
         }),
         "boolean" => {
             let lower = text.to_lowercase();
-            if ["out of stock", "unavailable", "sold out", "false", "no"]
-                .iter()
-                .any(|word| lower.contains(word))
-            {
+            let says = |phrases: &[&str], words: &[&str]| {
+                phrases.iter().any(|phrase| lower.contains(phrase))
+                    || lower
+                        .split(|character: char| !character.is_alphanumeric())
+                        .any(|word| words.contains(&word))
+            };
+            if says(
+                &["out of stock", "sold out"],
+                &["unavailable", "false", "no", "not"],
+            ) {
                 Value::Bool(false)
-            } else if ["in stock", "available", "true", "yes"]
-                .iter()
-                .any(|word| lower.contains(word))
-            {
+            } else if says(&["in stock"], &["available", "true", "yes"]) {
                 Value::Bool(true)
             } else {
                 Value::Null
