@@ -5,6 +5,7 @@ use eoka::{DownloadEvent, DownloadId, DownloadWatch, FrameId, Page, TargetId};
 use eoka_protocol::ErrorDetail;
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -293,9 +294,19 @@ struct Membership {
 }
 
 impl Membership {
-    async fn end(self) -> Result<(), ErrorDetail> {
+    async fn end(
+        self,
+        mut unread: mpsc::UnboundedReceiver<Event>,
+        canceler: Canceler,
+    ) -> Result<(), ErrorDetail> {
         let mut current = self.listener.0.lock().await;
-        if !self.members.remove(&self.id) {
+        let last = self.members.remove(&self.id);
+        while let Ok(event) = unread.try_recv() {
+            if let Ok(DownloadEvent::Beginning(begin)) = event {
+                let _ = canceler.cancel(&begin.guid).await;
+            }
+        }
+        if !last {
             return Ok(());
         }
         let Some(listener) = current.take() else {
@@ -345,9 +356,16 @@ impl Feed {
         let _ = self.canceler.cancel(download).await;
     }
 
+    fn departure(&mut self) -> Option<impl Future<Output = Result<(), ErrorDetail>>> {
+        let membership = self.membership.take()?;
+        let (_, nothing) = mpsc::unbounded_channel();
+        let unread = std::mem::replace(&mut self.received, nothing);
+        Some(membership.end(unread, self.canceler.clone()))
+    }
+
     pub async fn leave(&mut self) -> Result<(), ErrorDetail> {
-        match self.membership.take() {
-            Some(membership) => membership.end().await,
+        match self.departure() {
+            Some(departure) => departure.await,
             None => Ok(()),
         }
     }
@@ -355,11 +373,11 @@ impl Feed {
 
 impl Drop for Feed {
     fn drop(&mut self) {
-        let Some(membership) = self.membership.take() else {
+        let Some(departure) = self.departure() else {
             return;
         };
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(membership.end());
+            runtime.spawn(departure);
         }
     }
 }

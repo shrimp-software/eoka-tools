@@ -13,6 +13,38 @@ use serde_json::{json, Value};
 
 use crate::artifacts::StagedArtifact;
 
+const REPLACED_DOCUMENT_LIMIT: Duration = Duration::from_secs(2);
+const REPLACED_DOCUMENT_POLL: Duration = Duration::from_millis(10);
+
+async fn from_one_document<T, F>(read: impl Fn() -> F) -> eoka::Result<T>
+where
+    F: Future<Output = eoka::Result<T>>,
+{
+    let started = tokio::time::Instant::now();
+    loop {
+        match read().await {
+            Err(error)
+                if started.elapsed() < REPLACED_DOCUMENT_LIMIT
+                    && (error.code() == eoka::ErrorCode::TargetStale || navigated(&error)) => {}
+            answer => return answer,
+        }
+        tokio::time::sleep(REPLACED_DOCUMENT_POLL).await;
+    }
+}
+
+async fn element_text(page: &Page, selector: &str) -> eoka::Result<String> {
+    page.locator(selector).element().await?.text().await
+}
+
+async fn element_attribute(
+    page: &Page,
+    selector: &str,
+    name: &str,
+) -> eoka::Result<Option<String>> {
+    let element = page.locator(selector).element().await?;
+    element.get_attribute(name).await
+}
+
 pub(super) async fn execute(page: &Page, request: Request) -> Answer {
     match request {
         Request::Text => Ok(Reply::text(page.text().await?)),
@@ -22,15 +54,11 @@ pub(super) async fn execute(page: &Page, request: Request) -> Answer {
             title: page.title().await?,
         }),
         Request::GetText(args) => Ok(Reply::text(
-            page.locator(&args.selector).element().await?.text().await?,
+            from_one_document(|| element_text(page, &args.selector)).await?,
         )),
         Request::GetAttribute(args) => {
-            let value = page
-                .locator(&args.selector)
-                .element()
-                .await?
-                .get_attribute(&args.name)
-                .await?;
+            let value =
+                from_one_document(|| element_attribute(page, &args.selector, &args.name)).await?;
             Reply::json(AttributeValue { value })
         }
         Request::Exists(args) => Reply::json(Existence {
@@ -676,5 +704,27 @@ mod tests {
             eoka::ErrorCode::ElementNotFound,
             "h1"
         )));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_read_cut_off_by_a_new_document_runs_again_and_other_failures_do_not() {
+        let gone = eoka::testing::cdp_error(
+            "DOM.describeNode",
+            -32000,
+            "Cannot find context with specified id",
+        );
+        let stale = eoka::testing::error(eoka::ErrorCode::TargetStale, "replaced");
+        let answers = std::cell::RefCell::new(vec![Ok("read"), Err(stale), Err(gone)]);
+        let read = from_one_document(|| async { answers.borrow_mut().pop().unwrap() });
+        assert_eq!(read.await.unwrap(), "read");
+
+        let missing = eoka::testing::error(eoka::ErrorCode::ElementNotFound, "#p");
+        let answers = std::cell::RefCell::new(vec![Ok("late"), Err(missing)]);
+        let read = from_one_document(|| async { answers.borrow_mut().pop().unwrap() });
+        assert_eq!(
+            read.await.unwrap_err().code(),
+            eoka::ErrorCode::ElementNotFound
+        );
+        assert_eq!(answers.borrow().len(), 1);
     }
 }

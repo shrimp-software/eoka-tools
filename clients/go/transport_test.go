@@ -86,3 +86,28 @@ func TestTransportLargePayload(t *testing.T) {
 		t.Fatal("payload content does not round-trip exactly")
 	}
 }
+
+func TestTextThatIsNotUTF8IsRefusedInsteadOfAltered(t *testing.T) {
+	b := newFakeBrowser(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+		var request struct {
+			Arguments []any `json:"arguments"`
+		}
+		_ = json.Unmarshal(params, &request)
+		return request.Arguments[0], nil
+	})
+	page := b.Page("P1")
+	for _, text := range []string{"caf\xe9", "a\\\xff", "\\ufffd \xff"} {
+		if _, err := page.Evaluate(callContext(t), "x => x", text); !errors.Is(err, CodeInvalidParams) || !NotSent(err) {
+			t.Fatalf("%q must be refused before sending, got %v", text, err)
+		}
+	}
+	if _, err := page.Fill(callContext(t), CSS("#name"), "caf\xe9"); !errors.Is(err, CodeInvalidParams) || !NotSent(err) {
+		t.Fatalf("a fill must be refused before sending, got %v", err)
+	}
+	for _, text := range []string{"café", "\ufffd", `\ufffd`, `\\ufffd`, "\u2028<&>"} {
+		got, err := EvaluateAs[string](callContext(t), page, "x => x", text)
+		if err != nil || got != text {
+			t.Fatalf("%q came back as %q, %v", text, got, err)
+		}
+	}
+}

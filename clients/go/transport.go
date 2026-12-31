@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,7 @@ import (
 
 const maxMessageBytes = 32 * 1024 * 1024
 const maxInFlight = 128
+const maxTextSearchDepth = 64
 const defaultCallTimeout = 120 * time.Second
 const cancelRequestTimeout = 5 * time.Second
 
@@ -331,6 +333,9 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 	if err == nil && len(data) > limit {
 		err = codedError(CodeMessageTooLarge, fmt.Sprintf("the %s request exceeds the negotiated message limit of %d bytes", method, limit))
 	}
+	if err == nil && replacedInvalidUTF8(params, data) {
+		err = codedError(CodeInvalidParams, fmt.Sprintf("the %s request holds text that is not valid UTF-8; convert it to UTF-8 first", method))
+	}
 	if err != nil {
 		t.mu.Lock()
 		delete(t.pending, id)
@@ -376,6 +381,48 @@ func (t *transport) dispatch(ctx context.Context, method string, params any, res
 		}
 		return contextError(ctx)
 	}
+}
+
+func replacedInvalidUTF8(params any, encoded []byte) bool {
+	if !bytes.Contains(encoded, []byte("\uFFFD")) && !bytes.Contains(encoded, []byte(`\ufffd`)) {
+		return false
+	}
+	return holdsInvalidUTF8(reflect.ValueOf(params), 0)
+}
+
+func holdsInvalidUTF8(value reflect.Value, depth int) bool {
+	if depth > maxTextSearchDepth {
+		return false
+	}
+	depth++
+	switch value.Kind() {
+	case reflect.String:
+		return !utf8.ValidString(value.String())
+	case reflect.Interface, reflect.Pointer:
+		return holdsInvalidUTF8(value.Elem(), depth)
+	case reflect.Slice, reflect.Array:
+		if value.Type().Elem().Kind() == reflect.Uint8 {
+			return false
+		}
+		for i := range value.Len() {
+			if holdsInvalidUTF8(value.Index(i), depth) {
+				return true
+			}
+		}
+	case reflect.Map:
+		for entries := value.MapRange(); entries.Next(); {
+			if holdsInvalidUTF8(entries.Key(), depth) || holdsInvalidUTF8(entries.Value(), depth) {
+				return true
+			}
+		}
+	case reflect.Struct:
+		for i := range value.NumField() {
+			if holdsInvalidUTF8(value.Field(i), depth) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (t *transport) abandon(id int64, call *pendingCall) (sent bool) {

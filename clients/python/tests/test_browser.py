@@ -208,6 +208,35 @@ async def test_new_page_and_missing_capability(fake: Fake) -> None:
         assert not page.supports("no.such.method")
 
 
+async def test_new_page_on_a_lost_server_raises_an_eoka_error(fake: Fake) -> None:
+    fake.on("actions.perform", {"exit": 3})
+    browser = await launch(server_path=fake.path)
+    with pytest.raises(EokaError) as caught:
+        await browser.new_page("https://example.com/")
+    assert caught.value.code == Code.SESSION_CLOSED
+    assert caught.value.request_state == RequestState.MAY_HAVE_BEEN_SENT
+    with pytest.raises(EokaError):
+        await browser.close()
+
+
+async def test_new_page_keeps_a_cleanup_failure_of_a_live_session(fake: Fake) -> None:
+    fake.on("actions.perform", {"error": {"code": "Internal", "message": "no"}})
+    fake.on("browser.close_tab", {"error": {"code": "Internal", "message": "stuck"}})
+    async with launch(server_path=fake.path) as browser:
+        with pytest.raises(BaseExceptionGroup):
+            await browser.new_page("https://example.com/")
+
+
+async def test_half_an_emoji_is_refused_as_invalid_params(fake: Fake) -> None:
+    async with launch(server_path=fake.path) as browser:
+        page = await browser.new_page()
+        with pytest.raises(EokaError) as caught:
+            await page.evaluate("x => x", "\ud83d")
+        assert caught.value.code == Code.INVALID_PARAMS
+        assert caught.value.not_sent
+        assert await page.evaluate("x => x", "é") == 2
+
+
 SCRIPT = """
 import asyncio, os, signal, sys
 sys.path.insert(0, {src!r})

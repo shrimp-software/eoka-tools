@@ -88,9 +88,10 @@ class Transport:
         if not self.supports(method):
             raise coded(Code.UNKNOWN_METHOD, f"eoka-server does not advertise {method}")
         try:
-            data = json.dumps(
+            text = json.dumps(
                 {"id": 0, "method": method, "params": to_wire(params if params is not None else {})}, ensure_ascii=False, separators=(",", ":"), allow_nan=False
             )
+            data = text.encode()
         except (TypeError, ValueError) as error:
             raise coded(Code.INVALID_PARAMS, f"the {method} request cannot be encoded as JSON: {error}") from error
         loop = asyncio.get_running_loop()
@@ -100,7 +101,7 @@ class Transport:
         try:
             async with asyncio.timeout_at(deadline):
                 request_id, pending = await self._admit(loop)
-                encoded = (data.replace('"id":0', f'"id":{request_id}', 1) + "\n").encode()
+                encoded = data.replace(b'"id":0', f'"id":{request_id}'.encode(), 1) + b"\n"
                 if len(encoded) - 1 > self.message_limit:
                     raise coded(Code.MESSAGE_TOO_LARGE, f"the {method} request is {len(encoded) - 1} bytes, over the negotiated limit of {self.message_limit}")
                 async with self._write_lock:

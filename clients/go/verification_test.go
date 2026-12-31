@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -285,6 +286,33 @@ func TestNewPageClosesTheTabWhenNavigationFails(t *testing.T) {
 		}
 		if cleanupFails != strings.Contains(err.Error(), "close failed") {
 			t.Fatalf("cleanupFails=%v: cleanup failure reporting = %v", cleanupFails, err)
+		}
+	}
+}
+
+func TestNewPageOnALostSessionReportsTheNavigationFailureAlone(t *testing.T) {
+	for _, chromeDied := range []bool{false, true} {
+		var b *Browser
+		b = newFakeBrowser(t, func(id int64, method string, params json.RawMessage) (any, *rpcError) {
+			switch method {
+			case "browser.new_page":
+				return map[string]any{"pageId": "PAGE1"}, nil
+			case "actions.perform":
+				if !chromeDied {
+					b.t.fail(io.EOF)
+				}
+				record := verifiedRecord(operationIDOf(params), "PAGE1")
+				record["outcome"], record["error_code"] = "outcome_unknown", "browser_lost"
+				record["receipt"] = map[string]any{"outcome": "outcome_unknown", "target_id": "PAGE1"}
+				return record, nil
+			case "browser.close_tab":
+				return nil, &rpcError{Code: "Operation", Message: "gone", Data: json.RawMessage(`{"detail":{"code":"browser_lost","message":"gone"}}`)}
+			}
+			return nil, &rpcError{Code: ClassUnknownMethod, Message: method}
+		})
+		_, err := b.NewPage(callContext(t), "https://slow.example")
+		if err == nil || NotSent(err) || errors.Is(err, CodeCleanupFailed) {
+			t.Fatalf("chromeDied=%v: a navigation that may have been sent must not report NotSent: %v", chromeDied, err)
 		}
 	}
 }
