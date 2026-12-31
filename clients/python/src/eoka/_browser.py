@@ -196,6 +196,8 @@ class Browser:
             try:
                 await asyncio.shield(page.close(timeout=CLOSE_GRACE))
             except EokaError as cleanup:
+                if cleanup.code in {Code.SESSION_CLOSED, Code.BROWSER_LOST}:
+                    raise error from error.__cause__
                 raise BaseExceptionGroup("the navigation failed and closing its new tab failed too", [error, cleanup]) from error
             raise
         return page

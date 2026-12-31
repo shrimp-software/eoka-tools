@@ -535,7 +535,7 @@ func (b *Browser) NewPage(ctx context.Context, url string, options ...ActionOpti
 		return page, nil
 	}
 	if _, err := page.Goto(ctx, url, options...); err != nil {
-		if cleanupErr := b.closeCreatedTab(pageID); cleanupErr != nil {
+		if cleanupErr := b.closeCreatedTab(pageID); cleanupErr != nil && !errors.Is(cleanupErr, ErrClosed) && !errors.Is(cleanupErr, CodeBrowserLost) {
 			return nil, errors.Join(err, sdkError(CodeCleanupFailed.Class(), CodeCleanupFailed, cleanupErr, "closing the new tab after its navigation failed"))
 		}
 		return nil, err
