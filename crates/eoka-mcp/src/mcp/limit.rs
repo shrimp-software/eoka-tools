@@ -6,7 +6,9 @@ use eoka_server::extract::{check_max_chars, Piece};
 
 use super::EokaServer;
 
-const PAGED: &[&str] = &["text", "content", "snapshot", "find"];
+const PAGED: &[&str] = &["text", "content", "snapshot", "find", READ];
+const READ: &str = "read";
+const WHOLE_PAGE: u32 = u32::MAX;
 const CUT_META: &str = "eoka/cut";
 
 const WINDOW: &[(&str, &str)] = &[
@@ -44,6 +46,9 @@ impl Limit {
         let window: ReadArgs = serde_json::from_value(Value::Object(given))
             .map_err(|error| format!("failed to deserialize parameters: {error}"))?;
         check_max_chars(window.max_chars).map_err(|error| error.message)?;
+        if cmd == READ {
+            arguments["max_chars"] = json!(WHOLE_PAGE);
+        }
         Ok(Some(Self { paged, window }))
     }
 
@@ -126,10 +131,10 @@ impl EokaServer {
 }
 
 pub(super) fn with_window(cmd: &str, mut schema: Value) -> Value {
-    if !PAGED.contains(&cmd) {
+    if cmd == READ || !PAGED.contains(&cmd) {
         return schema;
     }
-    let read = super::lean::lean(eoka_protocol::input_schema_for_cmd("read"));
+    let read = super::lean::lean(eoka_protocol::input_schema_for_cmd(READ));
     for (name, about) in WINDOW {
         let mut property = read["properties"][name].clone();
         property["description"] = Value::from(*about);
@@ -257,6 +262,32 @@ mod tests {
         assert!(server.unread().is_some());
         server.forget_other_readings("click");
         assert_eq!(continued(&server, "text", next(2)), None);
+    }
+
+    #[test]
+    fn a_long_read_is_taken_from_the_page_once() {
+        let server = server();
+        let first = json!({"selector": "main", "max_chars": 2});
+        let mut asked = first.clone();
+        Limit::take("read", &mut asked).unwrap();
+        assert_eq!(
+            asked,
+            json!({"selector": "main", "max_chars": WHOLE_PAGE}),
+            "the page is read whole"
+        );
+        assert_eq!(
+            answered(&server, "read", first, "abcde"),
+            (
+                "ab\n\n[cut at character 2 of 5; continue with offset 2]".into(),
+                json!({"offset": 0, "end": 2, "total": 5})
+            )
+        );
+        let rest = json!({"selector": "main", "offset": 2});
+        assert_eq!(continued(&server, "read", rest).unwrap(), "cde");
+        let elsewhere = json!({"selector": "aside", "max_chars": 2});
+        answered(&server, "read", elsewhere, "abcde");
+        let rest = json!({"selector": "main", "offset": 2});
+        assert_eq!(continued(&server, "read", rest), None);
     }
 
     #[test]
