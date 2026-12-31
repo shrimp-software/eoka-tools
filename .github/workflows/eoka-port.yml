@@ -85,6 +85,8 @@ jobs:
           node scripts/bump-release.mjs "$next"
           cargo update --workspace
           cargo check --workspace --all-features --locked
+          npm --prefix clients/node ci --ignore-scripts --omit=optional
+          node clients/node/scripts/generate-protocol.mjs
           git commit -qam "eoka $EOKA; release $next" -m "Port of eoka $EOKA from $from."
           git push -f origin eoka-port
           title="eoka $EOKA; release $next"
