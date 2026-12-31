@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use eoka::{Action, ActionOptions, LocatorQuery, LocatorSpec};
 use eoka_protocol::{
@@ -2020,4 +2021,22 @@ fn a_switch_to_a_tab_the_last_step_did_not_open_strands_the_next_step() {
         assert!(answer(json!({"name": "report", "allow_unstable": true})).is_ok());
         assert!(answer(json!({"name": "report", "from_step": 3})).is_ok());
     }
+}
+
+#[test]
+fn a_select_through_a_view_reference_replays_with_the_usual_wait_for_its_target() {
+    let mut recorder = Recorder::default();
+    let select: Action = serde_json::from_value(json!({
+        "kind": "select",
+        "target": backend(11),
+        "values": ["Blue"],
+    }))
+    .unwrap();
+    let wait = |ms| ActionOptions::default().with_missing_target(Duration::from_millis(ms));
+    let origin = through_view("step", 11);
+    recorder.record("op", Some(&origin), &select, &wait(1_000), &[]);
+    recorder.record("op", Some(&origin), &select, &wait(2_000), &[]);
+    let steps = recorder.steps();
+    assert_eq!(perform(&steps[0]).1, &json!({}));
+    assert_eq!(perform(&steps[1]).1, &json!({"missing_target_ms": 2_000}));
 }
