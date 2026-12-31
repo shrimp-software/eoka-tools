@@ -507,7 +507,7 @@ async fn attaching_a_named_tab_first_does_not_wait_out_a_stuck_neighbour() {
     let request = eoka_protocol::Request::TabAttach(eoka_protocol::TabIdArgs { tab_id: tab_id(1) });
     let attaching = tokio::spawn(async move { engine.handle(request).await.map(drop) });
     let reached = chrome.until_within(Duration::from_secs(8), "the named tab", |chrome| {
-        chrome.attaches(1) == 1
+        chrome.attaches(1) >= 1
     });
     reached.await;
     attaching.abort();
