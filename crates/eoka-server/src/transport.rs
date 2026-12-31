@@ -239,6 +239,23 @@ mod tests {
     }
 
     #[test]
+    fn a_number_reaches_the_page_as_the_client_sent_it() {
+        for text in [
+            "2.208722311793201e-14",
+            "0.8444218515250481",
+            "374.92541465588806",
+        ] {
+            let line = format!(r#"{{"id":7,"method":"eval","params":{{"arguments":[{text}]}}}}"#);
+            let Frame::Request(request) = parse(line.as_bytes()) else {
+                panic!("{text} must be read");
+            };
+            let received = request.params["arguments"][0].as_f64().unwrap();
+            let sent: f64 = text.parse().unwrap();
+            assert_eq!(received.to_bits(), sent.to_bits(), "{text}");
+        }
+    }
+
+    #[test]
     fn rejects_oversized_output_without_unbounded_serialized_buffer() {
         let id = json!(9);
         let response = Response::ok(

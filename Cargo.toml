@@ -28,7 +28,7 @@ async-trait = "0.1"
 clap = { version = "4", features = ["derive", "env"] }
 schemars = "1.0"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 tack-core = { version = "0.0.2", features = ["schemars"] }
 tack-runtime-quickjs = "0.0.3"
 tokio = { version = "1", features = ["full"] }
