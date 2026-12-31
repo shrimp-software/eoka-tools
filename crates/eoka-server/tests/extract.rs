@@ -564,6 +564,58 @@ async fn a_field_of_few_cards_or_of_equal_numbers_is_kept() {
 
 #[tokio::test]
 #[ignore = "requires Chrome; read and extract regression"]
+async fn a_list_stays_when_its_tables_do_not_tell_all_of_it() {
+    let cards: String = (0..4)
+        .map(|n| format!("<div class=card><h3>Lamp {n}</h3><b class=price>${n}5</b><table><thead><tr><th>Part</th><th>Size</th></tr></thead><tbody><tr><td>Foot {n}</td><td>{n}</td></tr><tr><td>Shade {n}</td><td>1{n}</td></tr></tbody></table></div>"))
+        .collect();
+    let days: String = (0..12)
+        .map(|n| format!("<section>{}</section>", standings(&format!("D{n}"), "")))
+        .collect();
+    for (html, wanted) in [(cards, "$35"), (days, "Team D112")] {
+        let (_browser, page) = shown_page(&html).await;
+        let extracted = eoka_server::extract::extract(&page, ExtractArgs::default())
+            .await
+            .unwrap();
+        let rows = extracted.groups.iter().flat_map(|group| &group.rows);
+        assert!(
+            rows.flatten().any(|cell| cell.contains(wanted)),
+            "{wanted}: {:?}",
+            extracted.groups
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn rare_long_texts_do_not_swell_a_list() {
+    let long = "A paragraph that only one of the stories has, and that goes on. ".repeat(4);
+    let stories: String = (0..10)
+        .map(|n| {
+            let extra: String = (0..n % 7)
+                .map(|p| format!("<p class=\"part{p}{n}\">{long}</p>"))
+                .collect();
+            let badge = if n == 3 { "<b class=badge>New</b>" } else { "" };
+            format!(
+                "<article class=story><h3>Story {n}</h3>{badge}<p>Lead {n}</p>{extra}</article>"
+            )
+        })
+        .collect();
+    let (_browser, page) = shown_page(&stories).await;
+    let extracted = eoka_server::extract::extract(&page, ExtractArgs::default())
+        .await
+        .unwrap();
+    let list = &extracted.groups[0];
+    let other = list
+        .columns
+        .iter()
+        .position(|name| name == "other")
+        .unwrap();
+    assert_eq!(list.rows[3][other], "New");
+    assert!(list.rows.iter().all(|row| row[other].len() <= 220));
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
 async fn read_keeps_whole_tables_with_long_cells_and_links_on_their_own_line() {
     let extra = " from the northern harbour town";
     let (_browser, page) = shown_page(&format!(
