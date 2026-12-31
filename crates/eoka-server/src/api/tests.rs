@@ -637,3 +637,22 @@ fn an_echoed_page_size_or_total_is_not_a_cursor() {
     let last = json!({"facets": ["a", "b", "c"], "items": []});
     assert_eq!(next(items, &filled, &last), None);
 }
+
+#[test]
+fn paging_follows_the_items_rather_than_a_longer_list_of_facets() {
+    let facets = json!([{"name": "red", "count": 3}, {"name": "blue", "count": 1}, {"name": "oak", "count": 2}]);
+    let listed = Exchange {
+        url: "https://shop.test/items?page=1".into(),
+        ..get(
+            "/",
+            json!({"facets": facets, "items": [{"id": 1}, {"id": 2}]}),
+        )
+    };
+    let (spec, _) = compile("shop", &[listed], &clues());
+    let items = &spec.endpoints["items"];
+    let filled = values(items, &Map::new()).unwrap_or_default();
+    let page = json!({"facets": facets, "items": [{"id": 3}]});
+    assert_eq!(next(items, &filled, &page), Some(args(json!({"page": 2}))));
+    let last = json!({"facets": facets, "items": []});
+    assert_eq!(next(items, &filled, &last), None);
+}

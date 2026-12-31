@@ -88,6 +88,15 @@ pub fn paged_list(answers: &[&Value], sizes: &[usize]) -> Option<String> {
         .iter()
         .map(|answer| lists(answer))
         .find(|found| !found.is_empty())?;
+    let holds_ids = |(_, pointer): &&List| {
+        answers
+            .iter()
+            .filter_map(|answer| answer.pointer(pointer)?.get(0)?.as_object())
+            .any(|item| {
+                item.keys()
+                    .any(|key| matches!(key.as_str(), "id" | "_id" | "uuid"))
+            })
+    };
     let changes = |pointer: &str| {
         let mut seen = answers.iter().filter_map(|answer| answer.pointer(pointer));
         let first = seen.next();
@@ -105,6 +114,7 @@ pub fn paged_list(answers: &[&Value], sizes: &[usize]) -> Option<String> {
             .filter(|(length, _)| *length > 0 && sizes.contains(length))
             .cloned(),
     )
+    .or_else(|| longest(candidates.iter().filter(|list| holds_ids(list)).cloned()))
     .or_else(|| longest(candidates.into_iter()))
 }
 
