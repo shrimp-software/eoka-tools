@@ -172,6 +172,14 @@ impl Default for DownloadManager {
     }
 }
 
+const LISTED_JOBS: usize = 500;
+
+#[derive(Clone, Copy)]
+pub enum History<'a> {
+    Latest,
+    Job(&'a str),
+}
+
 impl DownloadManager {
     pub fn is_query(request: &eoka_protocol::Request) -> bool {
         use eoka_protocol::Request;
@@ -206,14 +214,23 @@ impl DownloadManager {
             if !Self::is_query(request) {
                 return None;
             }
-            Some(match self.restore().await {
+            Some(match self.restore(Self::queried(request)).await {
                 Ok(()) => self.answer(request).await,
                 Err(error) => Err(error.into()),
             })
         })
     }
 
-    pub async fn restore(&self) -> Result<(), ErrorDetail> {
+    fn queried(request: &eoka_protocol::Request) -> History<'_> {
+        use eoka_protocol::Request;
+        match request {
+            Request::DownloadGet(args) | Request::DownloadCancel(args) => History::Job(&args.id),
+            Request::DownloadWait(args) => History::Job(&args.id),
+            _ => History::Latest,
+        }
+    }
+
+    pub async fn restore(&self, history: History<'_>) -> Result<(), ErrorDetail> {
         let store = self
             .inner
             .operations
@@ -230,11 +247,23 @@ impl DownloadManager {
             .recover()
             .await
             .map_err(|e| failure("download_store_failed", e.to_string()))?;
+        let (only, limit) = match history {
+            History::Latest => (None, LISTED_JOBS),
+            History::Job(id) => (Some(id.to_owned()), 1),
+        };
         let records = store
-            .run(|connection| {
+            .run(move |connection| {
+                let choice = if only.is_some() {
+                    "WHERE id=?1"
+                } else {
+                    "WHERE ?1 IS NULL"
+                };
                 let rows = connection
-                    .prepare("SELECT record FROM download_records ORDER BY id")?
-                    .query_map([], |r| r.get::<_, String>(0))?
+                    .prepare(&format!(
+                        "SELECT record FROM (SELECT rowid AS position,record FROM download_records
+                         {choice} ORDER BY rowid DESC LIMIT ?2) ORDER BY position"
+                    ))?
+                    .query_map(rusqlite::params![only, limit], |r| r.get::<_, String>(0))?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
                 rows.into_iter()
                     .map(|row| Ok(serde_json::from_str::<DownloadRecord>(&row)?))
@@ -294,7 +323,7 @@ impl DownloadManager {
         if existing.is_none() {
             return Ok(None);
         }
-        self.restore().await?;
+        self.restore(History::Job(id)).await?;
         self.get(id).map(|job| Some(job.snapshot()))
     }
 
@@ -319,11 +348,18 @@ impl DownloadManager {
     }
 
     pub fn list(&self) -> Vec<DownloadRecord> {
-        crate::sync::lock(&self.inner.jobs)
+        let mut records: Vec<_> = crate::sync::lock(&self.inner.jobs)
             .iter()
             .rev()
             .map(DownloadJob::snapshot)
-            .collect()
+            .collect();
+        records.sort_by_key(|record| std::cmp::Reverse(record.created_at_ms));
+        let mut finished = 0;
+        records.retain(|record| {
+            finished += usize::from(record.state.is_terminal());
+            !record.state.is_terminal() || finished <= LISTED_JOBS
+        });
+        records
     }
 
     pub fn get(&self, id: &str) -> Result<DownloadJob, ErrorDetail> {
@@ -353,7 +389,7 @@ impl DownloadManager {
             }
             let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
             loop {
-                self.restore().await?;
+                self.restore(History::Job(id)).await?;
                 let job = self.get(id)?;
                 let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
                 let response = job
@@ -467,7 +503,7 @@ impl DownloadManager {
                 failure(code, error.to_string())
             })?;
         if !created {
-            self.restore().await?;
+            self.restore(History::Job(&id)).await?;
             return self.get(&id).map(|job| job.snapshot());
         }
         let journal = durable::Journal {
@@ -779,5 +815,45 @@ mod tests {
         let known = manager.get("job").unwrap();
         assert!(known.owned);
         assert_eq!(known.snapshot().state, DownloadState::Completed);
+    }
+
+    #[tokio::test]
+    async fn a_long_history_lists_its_latest_jobs_and_finds_every_other_by_id() {
+        const JOBS: usize = LISTED_JOBS + 100;
+        let directory = tempfile::tempdir().unwrap();
+        let operations = crate::operations::OperationManager::in_directory(directory.path().into());
+        let store = operations.store().await.unwrap().clone();
+        store
+            .run(|connection| {
+                for number in 0..JOBS {
+                    let mut record = job(false, DownloadState::Failed).snapshot();
+                    record.id = format!("{:04}", number * 7919 % JOBS);
+                    record.created_at_ms = number as u64;
+                    connection.execute(
+                        "INSERT INTO download_records(id,runtime,record) VALUES(?,'past',?)",
+                        rusqlite::params![record.id, serde_json::to_string(&record)?],
+                    )?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let mut manager = DownloadManager::default();
+        Arc::get_mut(&mut manager.inner).unwrap().operations = operations;
+        let first = "0000".to_owned();
+        let found = eoka_protocol::Request::DownloadGet(eoka_protocol::DownloadIdArgs {
+            id: first.clone(),
+        });
+        assert!(manager.query(&found).await.unwrap().is_ok());
+        assert_eq!(crate::sync::lock(&manager.inner.jobs).len(), 1);
+        let running = job(true, DownloadState::Downloading);
+        crate::sync::lock(&manager.inner.jobs).push_back(running.clone());
+        manager.restore(History::Latest).await.unwrap();
+        let mut listed = manager.list();
+        assert_eq!(listed.pop().unwrap().id, running.snapshot().id);
+        let created: Vec<u64> = listed.iter().map(|record| record.created_at_ms).collect();
+        let latest: Vec<u64> = (0..JOBS as u64).rev().take(LISTED_JOBS).collect();
+        assert_eq!(created, latest);
+        assert!(listed.iter().all(|record| record.id != first));
     }
 }

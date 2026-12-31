@@ -556,7 +556,9 @@ impl Engine {
             Request::ActionBatch(batch) => self.action_batch(batch).await,
             action if action.is_convenience_action() => self.handle_action(cmd, args).await,
             Request::DownloadStart(start) => {
-                self.downloads.restore().await?;
+                self.downloads
+                    .restore(crate::downloads::History::Latest)
+                    .await?;
                 self.cmd_download_start(start).await
             }
             Request::CaptchaDatadome(datadome) => self.cmd_captcha_datadome(datadome).await,
