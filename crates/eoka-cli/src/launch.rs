@@ -93,11 +93,12 @@ async fn take_remembered(cli: &Cli, port: &str) -> Option<LaunchSpec> {
     if uses_a_browser(cli.command.as_ref()) {
         std::fs::remove_file(&path).ok()?;
     }
-    let ws_url = known
-        .strip_prefix(port.trim())?
-        .strip_prefix('\n')?
-        .to_owned();
     let status = eoka_sdk::session_status(&cli.session).await?;
+    remembered(&known, port.trim(), &status)
+}
+
+fn remembered(known: &str, port: &str, status: &Value) -> Option<LaunchSpec> {
+    let ws_url = known.strip_prefix(port)?.strip_prefix('\n')?.to_owned();
     let running = serde_json::from_value(status["settingFingerprints"].clone()).ok()?;
     let connected = LaunchSpec::Connect { ws_url };
     connected
@@ -256,5 +257,22 @@ mod tests {
         let port = port_answering(Some("running"));
         assert_eq!(found(&status_of(&LaunchSpec::launch(true)), &[port]), None);
         assert_eq!(found(&serde_json::json!({}), &[port]), None);
+    }
+
+    #[test]
+    fn the_remembered_chrome_is_used_only_for_its_port_and_session() {
+        let mine = url(9222, "mine");
+        let known = format!("9222\n{mine}");
+        let status = status_connected_to(mine.clone());
+        let used = |port: &str, status: &Value| match remembered(&known, port, status) {
+            Some(LaunchSpec::Connect { ws_url }) => Some(ws_url),
+            _ => None,
+        };
+        assert_eq!(used("9222", &status), Some(mine));
+        assert_eq!(used("922", &status), None);
+        assert_eq!(used("9223", &status), None);
+        let other = status_connected_to(url(9222, "other"));
+        assert_eq!(used("9222", &other), None);
+        assert_eq!(used("9222", &serde_json::json!({})), None);
     }
 }
