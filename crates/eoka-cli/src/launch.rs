@@ -26,6 +26,9 @@ pub(crate) async fn resolve_launch_spec(cli: &Cli) -> Result<LaunchSpec, String>
         return Ok(LaunchSpec::Connect { ws_url });
     }
     if let Some(spec) = &cli.cdp {
+        if let Some(connected) = take_remembered(cli, spec).await {
+            return Ok(connected);
+        }
         let ws_url = launch_spec::resolve_cdp_spec(spec)?;
         return Ok(LaunchSpec::Connect { ws_url });
     }
@@ -74,6 +77,41 @@ pub(crate) async fn resolve_launch_spec(cli: &Cli) -> Result<LaunchSpec, String>
         auto_solve_cloudflare: cli.auto_solve_cloudflare,
         sandbox: !cli.no_sandbox,
     })
+}
+
+fn remembered_path(session: &str) -> std::path::PathBuf {
+    eoka_sdk::session::pid_path(session).with_extension("cdp")
+}
+
+async fn take_remembered(cli: &Cli, port: &str) -> Option<LaunchSpec> {
+    let asks_chrome = matches!(cli.command, Some(Command::Doctor | Command::CdpUrl { .. }));
+    if cli.daemon || asks_chrome || port.trim().parse::<u16>().is_err() {
+        return None;
+    }
+    let path = remembered_path(&cli.session);
+    let known = std::fs::read_to_string(&path).ok()?;
+    if uses_a_browser(cli.command.as_ref()) {
+        std::fs::remove_file(&path).ok()?;
+    }
+    let ws_url = known
+        .strip_prefix(port.trim())?
+        .strip_prefix('\n')?
+        .to_owned();
+    let status = eoka_sdk::session_status(&cli.session).await?;
+    let running = serde_json::from_value(status["settingFingerprints"].clone()).ok()?;
+    let connected = LaunchSpec::Connect { ws_url };
+    connected
+        .conflicting_setting(&running)
+        .is_none()
+        .then_some(connected)
+}
+
+pub(crate) fn remember_chrome(cli: &Cli, spec: &LaunchSpec) {
+    let port = cli.cdp.as_deref().map(str::trim);
+    let port = port.filter(|port| port.parse::<u16>().is_ok());
+    if let (Some(port), LaunchSpec::Connect { ws_url }) = (port, spec) {
+        let _ = std::fs::write(remembered_path(&cli.session), format!("{port}\n{ws_url}"));
+    }
 }
 
 fn uses_a_browser(command: Option<&Command>) -> bool {
