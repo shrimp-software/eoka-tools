@@ -597,3 +597,25 @@ fn a_field_that_was_null_once_keeps_its_type() {
     assert_eq!(parent.kind, ApiType::Integer);
 }
 
+#[test]
+fn an_echoed_page_size_or_total_is_not_a_cursor() {
+    let page = |n: u64| {
+        get(
+            &format!("/api/items?page={n}&per_page=2&q=lamp"),
+            json!({"page": n, "per_page": 2, "q": "lamp", "total_pages": 3,
+                "facets": ["a", "b", "c"], "items": [n * 10, n * 10 + 1]}),
+        )
+    };
+    for captured in [vec![page(1), page(2), page(3)], vec![page(1)]] {
+        let (spec, _) = compile("shop", &captured, &clues());
+        let paging = spec.endpoints["items"].pagination.clone().unwrap();
+        assert_eq!(paging.kind, ApiPageKind::Page);
+        assert_eq!(paging.param, "page");
+        assert_eq!(paging.next.as_deref(), Some("/items"));
+    }
+    let (spec, _) = compile("shop", &[page(1)], &clues());
+    let items = &spec.endpoints["items"];
+    let filled = values(items, &args(json!({"q": "lamp"}))).unwrap();
+    let last = json!({"facets": ["a", "b", "c"], "items": []});
+    assert_eq!(next(items, &filled, &last), None);
+}

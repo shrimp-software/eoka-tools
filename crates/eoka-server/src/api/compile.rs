@@ -639,7 +639,7 @@ fn endpoint(group: &Group, clues: &Clues, warnings: &mut Vec<String>) -> ApiEndp
             }
         }
         if cursor.is_none() && field.location != ApiLocation::Path {
-            if let Some(pointer) = cursor_pointer(&field.values, &first_seen) {
+            if let Some(pointer) = cursor_pointer(&field.values, &responses, &first_seen) {
                 cursor = Some((name.clone(), pointer));
             }
         }
@@ -753,13 +753,23 @@ fn cursor_text(value: &Value) -> Option<String> {
 
 fn cursor_pointer(
     values: &[Option<Value>],
+    responses: &[Option<&Value>],
     first_seen: &HashMap<String, Appearance>,
 ) -> Option<String> {
     values.iter().enumerate().find_map(|(index, value)| {
         let wanted = value.as_ref().and_then(cursor_text)?;
+        let handed_out_again = |pointer: &str| {
+            responses
+                .get(index)
+                .copied()
+                .flatten()
+                .and_then(|answer| answer.pointer(pointer))
+                .and_then(cursor_text)
+                .is_some_and(|text| text == wanted)
+        };
         first_seen
             .get(&wanted)
-            .filter(|seen| seen.response < index)
+            .filter(|seen| seen.response < index && !handed_out_again(&seen.pointer))
             .map(|seen| seen.pointer.clone())
     })
 }
@@ -826,13 +836,18 @@ fn numbered(
     ]
     .into_iter()
     .find_map(|(kind, keys)| Some((kind, keys.iter().copied().find(integer)?)))?;
+    let sizes: Vec<usize> = params
+        .iter()
+        .filter(|(name, field)| *name != param && field.location != ApiLocation::Path)
+        .filter_map(|(_, field)| field.default.as_ref().or(field.example.as_ref()))
+        .filter_map(Value::as_u64)
+        .filter_map(|size| usize::try_from(size).ok())
+        .collect();
+    let answers: Vec<&Value> = responses.iter().flatten().copied().collect();
     Some(ApiPagination {
         kind,
         param: param.to_owned(),
-        next: responses
-            .iter()
-            .flatten()
-            .find_map(|r| schema::longest_list(r)),
+        next: schema::paged_list(&answers, &sizes),
     })
 }
 
@@ -847,10 +862,17 @@ mod tests {
             let Some(Value::String(wanted)) = value.as_ref().map(stringly) else {
                 continue;
             };
-            for response in responses.iter().take(index).flatten() {
-                if let Some(pointer) = find_pointer(response, &wanted, String::new()) {
-                    return Some(pointer);
-                }
+            let Some(pointer) = responses
+                .iter()
+                .take(index)
+                .flatten()
+                .find_map(|response| find_pointer(response, &wanted, String::new()))
+            else {
+                continue;
+            };
+            let answered = responses[index].and_then(|answer| answer.pointer(&pointer));
+            if answered.map(stringly) != Some(Value::String(wanted)) {
+                return Some(pointer);
             }
         }
         None
@@ -939,7 +961,7 @@ mod tests {
             for field in fields.values() {
                 let expected = searched_pointer(&field.values, &responses);
                 assert_eq!(
-                    cursor_pointer(&field.values, &first_seen),
+                    cursor_pointer(&field.values, &responses, &first_seen),
                     expected,
                     "seed {seed}"
                 );
@@ -962,7 +984,7 @@ mod tests {
         let pointer = |sent: [Value; 3]| {
             let values = sent.map(Some);
             let unseen = values.iter().flatten().filter_map(cursor_text).collect();
-            cursor_pointer(&values, &first_appearances(unseen, &responses))
+            cursor_pointer(&values, &responses, &first_appearances(unseen, &responses))
         };
 
         assert_eq!(pointer([json!("b"), json!(7), json!(true)]), None);
