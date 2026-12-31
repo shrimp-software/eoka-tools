@@ -141,8 +141,8 @@ impl Store {
         let runtime = uuid::Uuid::new_v4().to_string();
         let runtime_lock = private_file(&path.join(format!("runtime-{runtime}.lock")))?;
         runtime_lock.lock_exclusive()?;
-        recover_abandoned(&mut connection, path, Unsettled::FailedWithFile)?;
-        recover_abandoned(&mut connection, path, Unsettled::Unfinished)?;
+        recover_abandoned(&mut connection, path, &runtime, Unsettled::FailedWithFile)?;
+        recover_abandoned(&mut connection, path, &runtime, Unsettled::Unfinished)?;
         remove_dead_runtime_locks(path, &runtime)?;
         expire(&mut connection, timestamp().saturating_sub(EXPIRE_AFTER_MS))?;
         connection.execute(
@@ -188,10 +188,11 @@ impl Store {
             *last = std::time::Instant::now();
         }
         let directory = self.directory.clone();
+        let alive = self.runtime.clone();
         self.run(move |connection| {
             let lock = private_file(&directory.join("store.lock"))?;
             lock.lock_exclusive()?;
-            recover_abandoned(connection, &directory, Unsettled::Unfinished)
+            recover_abandoned(connection, &directory, &alive, Unsettled::Unfinished)
         })
         .await
     }
@@ -374,12 +375,17 @@ fn abandoned_query(unsettled: Unsettled) -> String {
     )
 }
 
-fn recover_abandoned(connection: &mut Connection, path: &Path, unsettled: Unsettled) -> Result<()> {
+fn recover_abandoned(
+    connection: &mut Connection,
+    path: &Path,
+    alive: &str,
+    unsettled: Unsettled,
+) -> Result<()> {
     let abandoned = connection
         .prepare(&abandoned_query(unsettled))?
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    for owner in abandoned {
+    for owner in abandoned.into_iter().filter(|owner| owner != alive) {
         uuid::Uuid::parse_str(&owner).context("Invalid runtime identity in store")?;
         let lock = private_file(&path.join(format!("runtime-{owner}.lock")))?;
         match lock.try_lock_exclusive() {

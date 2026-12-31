@@ -189,3 +189,30 @@ async fn a_navigation_under_way_is_waited_out() {
     assert_eq!(seen.page.unwrap().headings, ["Arrived"]);
     browser.close().await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn a_look_after_an_in_page_route_change_shows_the_new_route() {
+    const TO_ITEM: &str = "history.pushState(0, '', '/item'); void fetch('/slow').then(answer => answer.text()).then(html => { document.body.innerHTML = html })";
+    let browser = Browser::launch().await.unwrap();
+    let site = serve().await;
+    let page = witnessed(&browser).await;
+    let directory = tempfile::tempdir().unwrap();
+    let agent = AgentSession::in_directory(directory.path().into());
+    page.goto(format!("{site}/plain")).await.unwrap();
+    let list = agent
+        .observe(&browser, &page, Default::default())
+        .await
+        .unwrap();
+    assert_eq!(list.page.unwrap().headings, ["Shop"]);
+    page.eval::<()>(TO_ITEM).discard().await.unwrap();
+    let item = agent
+        .observe(&browser, &page, Default::default())
+        .await
+        .unwrap()
+        .page
+        .unwrap();
+    assert!(item.url.ends_with("/item"), "{}", item.url);
+    assert_eq!(item.headings, ["Arrived"]);
+    browser.close().await.unwrap();
+}

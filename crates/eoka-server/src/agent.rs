@@ -124,6 +124,12 @@ impl std::fmt::Display for NewDocument {
 }
 impl std::error::Error for NewDocument {}
 
+#[derive(Clone, Copy, PartialEq)]
+enum Quiet {
+    Unknown,
+    AlreadyAwaited,
+}
+
 struct Look {
     document: String,
     listed: Instant,
@@ -161,6 +167,13 @@ async fn look(
         context,
         tabs,
     })
+}
+
+async fn still_fetching(page: &Page) -> bool {
+    page.wait_until(eoka::Expectation::network_idle(Duration::ZERO))
+        .timeout(FETCHING_CHECK)
+        .await
+        .is_err()
 }
 
 fn is_icon_glyph(c: char) -> bool {
@@ -347,6 +360,7 @@ const MAX_EARLIER_TARGETS: usize = 20_000;
 const FIRST_LOOK_QUIET: Duration = Duration::from_millis(300);
 const FIRST_LOOK_BUDGET: Duration = Duration::from_millis(1500);
 const AFTER_STEP_QUIET: Duration = Duration::from_millis(200);
+const FETCHING_CHECK: Duration = Duration::from_millis(20);
 
 fn control_role(role: &str) -> bool {
     matches!(
@@ -479,7 +493,10 @@ impl AgentSession {
                     .await?;
                 return paginate(&observation, offset, args.max_controls);
             }
-            Ok(self.capture(Some(browser), page, &args).await?.0)
+            Ok(self
+                .capture(Some(browser), page, &args, Quiet::Unknown)
+                .await?
+                .0)
         });
         tokio::select! {
             biased;
@@ -502,16 +519,50 @@ impl AgentSession {
         browser: Option<&impl ListTabs>,
         page: &Page,
         args: &AgentObserveArgs,
+        quiet: Quiet,
     ) -> Result<Look> {
         if self.viewed(page) {
-            match look(browser, page, |document| self.seen(page, document)).await {
+            let (looked, was_fetching) = tokio::join!(
+                look(browser, page, |document| self.seen(page, document)),
+                still_fetching(page),
+            );
+            match looked {
                 Err(error) if error.is::<NewDocument>() => {}
+                Ok(looked)
+                    if quiet == Quiet::Unknown
+                        && self.shows_the_route_before(page, &looked)
+                        && (was_fetching || still_fetching(page).await) =>
+                {
+                    let budget = FIRST_LOOK_BUDGET.min(Duration::from_millis(args.timeout_ms / 2));
+                    let _ = page
+                        .wait_until(eoka::Expectation::network_idle(AFTER_STEP_QUIET))
+                        .timeout(budget)
+                        .await;
+                    match look(browser, page, |document| self.seen(page, document)).await {
+                        Err(error) if error.is::<NewDocument>() => {}
+                        looked => return looked,
+                    }
+                }
                 looked => return looked,
             }
         }
         let budget = FIRST_LOOK_BUDGET.min(Duration::from_millis(args.timeout_ms / 2));
         let _ = settle::quiet_or_settled(page, FIRST_LOOK_QUIET, budget).await;
         look(browser, page, |_| true).await
+    }
+
+    fn shows_the_route_before(&self, page: &Page, looked: &Look) -> bool {
+        let Some(now) = &looked.context else {
+            return false;
+        };
+        self.views()
+            .get(page.target_id().as_str())
+            .and_then(|view| view.observation.page.as_ref())
+            .is_some_and(|before| {
+                before.url != now.page.url
+                    && before.headings == now.page.headings
+                    && before.text_excerpt == now.page.text_excerpt
+            })
     }
 
     fn seen(&self, page: &Page, document: &str) -> bool {
@@ -525,6 +576,7 @@ impl AgentSession {
         browser: Option<&impl ListTabs>,
         page: &Page,
         args: &AgentObserveArgs,
+        quiet: Quiet,
     ) -> Result<(AgentObservation, Option<AgentObservation>)> {
         let Look {
             document,
@@ -532,7 +584,7 @@ impl AgentSession {
             capture,
             context,
             tabs,
-        } = self.settled_look(browser, page, args).await?;
+        } = self.settled_look(browser, page, args, quiet).await?;
         let shown = open_layers_first(
             shown(&capture.nodes, args),
             &capture.nodes,
@@ -695,7 +747,10 @@ impl AgentSession {
             max_controls: MAX_LABELS,
             ..Default::default()
         };
-        Ok(self.capture(None::<&Browser>, page, &args).await?.0)
+        Ok(self
+            .capture(None::<&Browser>, page, &args, Quiet::Unknown)
+            .await?
+            .0)
     }
 
     pub async fn labelled(
@@ -1475,7 +1530,9 @@ impl AgentSession {
                     .timeout(budget.min(FIRST_LOOK_BUDGET))
                     .await;
             }
-            let (view, before) = self.capture(Some(browser), page, &observe_args).await?;
+            let (view, before) = self
+                .capture(Some(browser), page, &observe_args, Quiet::AlreadyAwaited)
+                .await?;
             let changes = match before {
                 Some(before) => {
                     let tab = page.target_id().as_str();

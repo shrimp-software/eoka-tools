@@ -139,6 +139,21 @@ async fn recover_now(store: &Arc<Store>) {
 }
 
 #[tokio::test]
+async fn a_session_keeps_its_own_running_steps_after_its_lock_file_was_deleted() {
+    let root = tempfile::tempdir().unwrap();
+    let state = root.path().join("state");
+    let store = Store::open(state.clone()).await.unwrap();
+    let mine = operation(&store.runtime, OperationState::Running, None);
+    insert_operation(&store.connection.lock().unwrap(), &mine, "running");
+    std::fs::remove_file(state.join(format!("runtime-{}.lock", store.runtime))).unwrap();
+    recover_now(&store).await;
+    assert!(matches!(
+        store.get(mine.id).await.unwrap().state,
+        OperationState::Running
+    ));
+}
+
+#[tokio::test]
 async fn settled_downloads_cost_recovery_no_commits_and_no_lock_files() {
     let root = tempfile::tempdir().unwrap();
     let state = root.path().join("state");
