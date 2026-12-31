@@ -67,7 +67,7 @@ controls inside that iframe, and `text:` with the visible page text. A flag that
 is not printed is off: a checkbox without `checked` is unchecked. `step` prints
 its outcome, then only what changed on the same page: `url`, `title`, new `#`
 and `!` lines, `text:` that appeared, `+` added, `~` changed and `- @eN` removed
-controls, or `no visible change`. After a navigation it prints the full view.
+controls, or `no change in the controls or the text a view shows`. After a navigation it prints the full view.
 Add `--json` for the JSON form.
 
 Each call costs you a turn, so when the view already shows every control you

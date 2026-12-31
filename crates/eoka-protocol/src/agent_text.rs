@@ -221,7 +221,7 @@ pub fn changes_text(changes: &AgentChanges) -> String {
         tabs(&mut text, list);
     }
     if text.is_empty() {
-        text.push_str("no visible change\n");
+        text.push_str("no change in the controls or the text a view shows\n");
     }
     text
 }
@@ -569,7 +569,7 @@ mod tests {
     fn an_empty_change_says_so() {
         assert_eq!(
             changes_text(&AgentChanges::default()),
-            "no visible change\n"
+            "no change in the controls or the text a view shows\n"
         );
     }
 

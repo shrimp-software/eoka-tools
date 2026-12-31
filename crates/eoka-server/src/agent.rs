@@ -856,6 +856,11 @@ impl AgentSession {
         if before.tabs != after.tabs && !before.tabs.is_empty() && !after.tabs.is_empty() {
             changes.tabs = Some(after.tabs.clone());
         }
+        let text =
+            |seen: &AgentObservation| seen.page.as_ref().map(|page| page.text_excerpt.clone());
+        if changes == AgentChanges::default() && text(before) != text(after) {
+            return None;
+        }
         Some(Box::new(changes))
     }
 

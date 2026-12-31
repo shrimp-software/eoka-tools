@@ -1583,3 +1583,31 @@ async fn a_step_reports_a_control_that_only_a_later_page_of_the_view_listed() {
     assert_eq!(added.len(), 1);
     assert_eq!(added[0].name, "Extra");
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn text_that_only_disappears_brings_the_whole_view() {
+    let browser = browser().await;
+    let page = browser.new_blank_page().await.unwrap();
+    page.eval("document.body.innerHTML='<button>Hide</button><p>Payment failed</p>';document.querySelector('button').onmousedown=(event)=>{event.preventDefault();document.querySelector('p').remove()}").discard().await.unwrap();
+    let (_directory, operations, agent) = session();
+    let view = agent.list(&page).await.unwrap();
+    let hidden = agent
+        .step(
+            &browser,
+            &browser,
+            &page,
+            &operations,
+            explore(AgentAction::Click {
+                target: target_of(&view, "Hide"),
+                human: false,
+            }),
+        )
+        .await
+        .unwrap();
+    assert!(hidden.changes.is_none());
+    assert_eq!(
+        hidden.observation.unwrap().page.unwrap().text_excerpt,
+        "Hide"
+    );
+}
