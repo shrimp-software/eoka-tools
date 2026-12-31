@@ -96,6 +96,12 @@ pub(crate) fn web_origin(url: &str) -> Option<String> {
     matches!(parsed.scheme(), "http" | "https").then(|| parsed.origin().ascii_serialization())
 }
 
+pub(crate) fn storage_entries_js(storage: &str) -> String {
+    format!(
+        "Object.fromEntries(Array.from({storage}, (_, i) => {storage}.key(i)).map(key => [key, {storage}.getItem(key)]))"
+    )
+}
+
 fn storage_restore_script(
     storage: &str,
     origin: &str,

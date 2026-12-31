@@ -1,5 +1,5 @@
 use super::*;
-use crate::saved_state::web_origin;
+use crate::saved_state::{storage_entries_js, web_origin};
 
 pub(super) struct LoadStatePlan {
     path: String,
@@ -198,13 +198,13 @@ pub(super) fn state_should_prime_open(saved: &SavedState, url: &str) -> bool {
 
 pub(super) fn build_storage_seed_js(saved: &SavedState) -> Option<String> {
     let origin = web_origin(&saved.url)?;
-    let local = serde_json::to_string(&saved.local_storage).ok()?;
-    let session = serde_json::to_string(&saved.session_storage).ok()?;
+    let local = json_str(&serde_json::to_string(&saved.local_storage).ok()?);
+    let session = json_str(&serde_json::to_string(&saved.session_storage).ok()?);
     Some(format!(
         "(() => {{\
             if (location.origin !== {origin}) return;\
-            try {{ const d = {local}; for (const [k,v] of Object.entries(d)) localStorage.setItem(k,v); }} catch (_e) {{}}\
-            try {{ const d = {session}; for (const [k,v] of Object.entries(d)) sessionStorage.setItem(k,v); }} catch (_e) {{}}\
+            try {{ const d = JSON.parse({local}); for (const [k,v] of Object.entries(d)) localStorage.setItem(k,v); }} catch (_e) {{}}\
+            try {{ const d = JSON.parse({session}); for (const [k,v] of Object.entries(d)) sessionStorage.setItem(k,v); }} catch (_e) {{}}\
         }})();",
         origin = json_str(&origin)
     ))
@@ -335,7 +335,7 @@ impl super::scope::PageScope {
                 .map_err(|error| no_web_storage(error.into()))?;
             Ok(Reply::Data(val))
         } else {
-            let js = format!("JSON.stringify(Object.fromEntries(Object.entries({s})))");
+            let js = format!("JSON.stringify({})", storage_entries_js(s));
             Ok(Reply::Data(
                 eval_json_or_string(&tab.page, &js)
                     .await
@@ -366,12 +366,13 @@ impl super::scope::PageScope {
 
     pub(super) async fn cmd_dump_storage(&self) -> Answer {
         let tab = self.require_tab()?;
-        let js = "JSON.stringify({\
-                    localStorage: Object.fromEntries(Object.entries(localStorage)),\
-                    sessionStorage: Object.fromEntries(Object.entries(sessionStorage))\
-                })";
+        let js = format!(
+            "JSON.stringify({{localStorage: {}, sessionStorage: {}}})",
+            storage_entries_js("localStorage"),
+            storage_entries_js("sessionStorage")
+        );
         Ok(Reply::Data(
-            eval_json_or_string(&tab.page, js)
+            eval_json_or_string(&tab.page, &js)
                 .await
                 .map_err(no_web_storage)?,
         ))
