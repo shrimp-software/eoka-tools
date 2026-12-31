@@ -73,6 +73,7 @@ struct View {
     baseline: Option<AgentObservation>,
     role: Option<String>,
     name: Option<String>,
+    fetches_forever: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -136,6 +137,7 @@ struct Look {
     capture: Controls,
     context: Option<page_context::Captured>,
     tabs: eoka::Result<Option<Vec<eoka::TabInfo>>>,
+    fetches_forever: bool,
 }
 
 async fn look(
@@ -166,6 +168,7 @@ async fn look(
         capture,
         context,
         tabs,
+        fetches_forever: false,
     })
 }
 
@@ -528,18 +531,32 @@ impl AgentSession {
             );
             match looked {
                 Err(error) if error.is::<NewDocument>() => {}
+                Ok(looked) if was_fetching && self.fetches_forever(page) => {
+                    return Ok(Look {
+                        fetches_forever: true,
+                        ..looked
+                    });
+                }
                 Ok(looked)
                     if quiet == Quiet::Unknown
                         && self.shows_the_route_before(page, &looked)
                         && (was_fetching || still_fetching(page).await) =>
                 {
                     let budget = FIRST_LOOK_BUDGET.min(Duration::from_millis(args.timeout_ms / 2));
-                    let _ = page
+                    let quieted = page
                         .wait_until(eoka::Expectation::network_idle(AFTER_STEP_QUIET))
                         .timeout(budget)
                         .await;
                     match look(browser, page, |document| self.seen(page, document)).await {
                         Err(error) if error.is::<NewDocument>() => {}
+                        Ok(looked) => {
+                            return Ok(Look {
+                                fetches_forever: quieted.is_err()
+                                    && budget == FIRST_LOOK_BUDGET
+                                    && self.shows_the_route_before(page, &looked),
+                                ..looked
+                            });
+                        }
                         looked => return looked,
                     }
                 }
@@ -565,6 +582,12 @@ impl AgentSession {
             })
     }
 
+    fn fetches_forever(&self, page: &Page) -> bool {
+        self.views()
+            .get(page.target_id().as_str())
+            .is_some_and(|view| view.fetches_forever)
+    }
+
     fn seen(&self, page: &Page, document: &str) -> bool {
         self.views()
             .get(page.target_id().as_str())
@@ -584,6 +607,7 @@ impl AgentSession {
             capture,
             context,
             tabs,
+            fetches_forever,
         } = self.settled_look(browser, page, args, quiet).await?;
         let shown = open_layers_first(
             shown(&capture.nodes, args),
@@ -729,6 +753,7 @@ impl AgentSession {
                 },
                 role: args.role.clone(),
                 name: args.name.clone(),
+                fetches_forever,
             },
         );
         let observation = self
