@@ -236,6 +236,7 @@ function (options) {
         for (const [key, inner] of entries) walk(inner, path ? `${path}.${key}` : key, depth + 1);
     }
     for (const source of sources) walk(source.value, source.name, 0);
+    if (!buckets.size && !objects.length) return { groups: [], truncated };
     const scope = document.body || document.documentElement;
     let page = scope.innerText || scope.textContent || '';
     if (!options.full) {

@@ -296,3 +296,25 @@ async fn a_list_with_room_for_rows_it_did_not_draw_is_truncated() {
         }
     }
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn a_list_too_long_to_read_in_time_is_counted_in_full() {
+    const CARDS: usize = 15_000;
+    let (_browser, page) = draw(&format!(
+        "document.body.innerHTML = `<div id=cards>${{Array.from({{ length: {CARDS} }}, (_, i) => `<div class=card><h3><a href=/item/${{i}}>Lamp ${{i}}</a></h3><p class=price>$${{i}}.50</p></div>`).join('')}}</div>`"
+    ))
+    .await;
+    page.session()
+        .send::<_, serde_json::Value>(
+            "Emulation.setCPUThrottlingRate",
+            &serde_json::json!({ "rate": 20 }),
+        )
+        .await
+        .unwrap();
+    let extracted = extract(&page, None).await;
+    assert_eq!(extracted.groups.len(), 1);
+    assert_eq!(extracted.groups[0].count, CARDS);
+    assert_eq!(extracted.groups[0].rows.len(), 50);
+    assert!(extracted.truncated);
+}
