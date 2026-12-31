@@ -1433,7 +1433,7 @@ async fn controls_that_look_alike_say_which_row_they_are_in() {
     let view = view_of(
         &browser,
         &format!(
-            "<button>New</button><table>{}{}{}</table><div class=card><h3>A very long title that does not fit in the space</h3><button>Buy</button></div><div class=card><h3>Pen</h3><button>Buy</button></div><p>5 points | <a href=/a>hide</a></p><p>6 points | <a href=/b>hide</a></p>",
+            "<button>New</button><table>{}{}{}</table><div class=card><h3>A very long title that does not fit in the space</h3><button>Buy</button></div><div class=card><h3>Pen</h3><button>Buy</button></div><p>5 points | <a href=/a>hide</a></p><p>6 points | <a href=/b>hide</a></p><ul><li>Oak table <a href=/c>Change</a> <a href=/d>Drop</a></li><li>Elm chair <a href=/e>Change</a> <a href=/f>Drop</a></li><li>By <a href=/g>Ann</a> on Monday</li><li>By <a href=/h>Ann</a> on Friday</li></ul>",
             row("1", "Ava"),
             row("2", "Ben"),
             row("3", "Cy L")
@@ -1455,6 +1455,12 @@ async fn controls_that_look_alike_say_which_row_they_are_in() {
             ("Buy", Some("Pen")),
             ("hide", None),
             ("hide", None),
+            ("Change", Some("Oak table")),
+            ("Drop", Some("Oak table")),
+            ("Change", Some("Elm chair")),
+            ("Drop", Some("Elm chair")),
+            ("Ann", None),
+            ("Ann", None),
         ]
     );
 }
@@ -1541,4 +1547,67 @@ async fn a_dialog_on_a_crowded_page_is_reported_when_it_opens_and_when_it_closes
     let changes = closed.changes.unwrap();
     assert!(changes.added.is_empty(), "{:?}", changes.added);
     assert_eq!(changes.removed.len(), 2);
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn a_step_reports_a_control_that_only_a_later_page_of_the_view_listed() {
+    let browser = browser().await;
+    let page = browser.new_blank_page().await.unwrap();
+    page.eval("document.body.innerHTML=Array.from({length:60},(_,i)=>`<button onclick=\"this.textContent='Done ${i}'\">Pay ${i}</button>`).join('')+'<button onclick=\"document.querySelector(`button:nth-of-type(56)`).remove()\">Drop</button><button onclick=\"document.body.insertAdjacentHTML(`beforeend`,`<button>Extra</button>`)\">Add</button>'").discard().await.unwrap();
+    let (_directory, operations, agent) = session();
+    agent.snapshot(&page, false).await.unwrap();
+    let view = agent.list(&page).await.unwrap();
+    let target = |name: &str| target_of(&view, name);
+    let click = |target: String| {
+        agent.step(
+            &browser,
+            &browser,
+            &page,
+            &operations,
+            explore(AgentAction::Click {
+                target,
+                human: false,
+            }),
+        )
+    };
+    let paid = click(target("Pay 50")).await.unwrap();
+    assert_eq!(paid.observation.unwrap().controls.len(), 40);
+    let changed = paid.changes.unwrap().changed;
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].name, "Done 50");
+    assert_eq!(changed[0].target, target("Pay 50"));
+    let dropped = click(target("Drop")).await.unwrap().changes.unwrap();
+    assert_eq!(dropped.removed, [target("Pay 55")]);
+    let added = click(target("Add")).await.unwrap().changes.unwrap().added;
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].name, "Extra");
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn text_that_only_disappears_brings_the_whole_view() {
+    let browser = browser().await;
+    let page = browser.new_blank_page().await.unwrap();
+    page.eval("document.body.innerHTML='<button>Hide</button><p>Payment failed</p>';document.querySelector('button').onmousedown=(event)=>{event.preventDefault();document.querySelector('p').remove()}").discard().await.unwrap();
+    let (_directory, operations, agent) = session();
+    let view = agent.list(&page).await.unwrap();
+    let hidden = agent
+        .step(
+            &browser,
+            &browser,
+            &page,
+            &operations,
+            explore(AgentAction::Click {
+                target: target_of(&view, "Hide"),
+                human: false,
+            }),
+        )
+        .await
+        .unwrap();
+    assert!(hidden.changes.is_none());
+    assert_eq!(
+        hidden.observation.unwrap().page.unwrap().text_excerpt,
+        "Hide"
+    );
 }
