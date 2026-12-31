@@ -27,7 +27,7 @@ function (options, ...nodes) {
         if (unlikely.test(label) && !maybe.test(label) && textOf(element).length < rootLength * 0.3) return true;
         if (!article || !/^(DIV|SECTION|UL|OL|TABLE|FORM|ASIDE)$/.test(tag)) return false;
         const length = textOf(element).length;
-        if (length >= rootLength * 0.25 || linkDensity(element, length) <= 0.6) return false;
+        if (length >= rootLength * 0.25 || linkDensity(element, length) <= 0.6 || element.querySelectorAll('a').length === 1) return false;
         return ![...element.querySelectorAll('p')].some((paragraph) => /[.!?。]/.test(textOf(paragraph)) && textOf(paragraph).length > 80);
     }
     function textOf(element) {
@@ -101,6 +101,7 @@ function (options, ...nodes) {
             if (score > last) best = parent;
             last = score;
         }
+        if (/^(TR|TBODY|THEAD|TFOOT)$/.test(best.tagName)) best = best.closest('table') || best;
         while (best.parentElement && best.parentElement !== body && best.parentElement.children.length === 1) best = best.parentElement;
         let held = 0;
         for (const paragraph of best.querySelectorAll('p,pre,td,blockquote')) held += textOf(paragraph).length;
@@ -114,10 +115,16 @@ function (options, ...nodes) {
                 const text = textOf(sibling);
                 const density = linkDensity(sibling, text.length);
                 const kin = sibling.tagName === best.tagName && typeof sibling.className === 'string' && sibling.className === best.className;
-                if ((kin && text.length && density < 0.5) || (scores.get(sibling) || 0) >= Math.max(10, top * 0.2)
+                if ((kin && text.length && density < 0.5) || (sibling.tagName === 'TABLE' && dataTable(sibling)) || (scores.get(sibling) || 0) >= Math.max(10, top * 0.2)
                     || (sibling.tagName === 'P' && ((text.length > 80 && density < 0.25) || (text.length > 0 && density === 0 && /\.( |$)/.test(text))))) siblings.push(sibling);
             }
-            return { root: best, roots: siblings, article: true, best };
+            const kept = new Set(siblings);
+            for (const sibling of siblings) {
+                const heading = sibling.previousElementSibling;
+                if (heading && /^H[1-6]$/.test(heading.tagName) && shown(heading)) kept.add(heading);
+            }
+            const ordered = [...best.parentElement?.children || [best]].filter((element) => kept.has(element));
+            return { root: best, roots: ordered, article: true, best };
         }
         const main = [...document.querySelectorAll('main,[role=main]')].find(shown);
         return { root: main || body, roots: [main || body], article: false, best };

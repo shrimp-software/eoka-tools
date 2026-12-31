@@ -99,7 +99,9 @@ semantic step.
   always carry the whole value.
 - `extract` returns tables, repeated lists and cards as `columns` plus `rows`
   (arrays, so keys are not repeated per row), labelled fields from definition
-  lists and key/value tables, and the page's JSON-LD. Grids built from
+  lists and key/value tables, and the page's JSON-LD. Fields that fewer than
+  30% of a list's items have, such as a "Sold out" badge, share a last column
+  `other`, joined with ` | `; texts over 80 characters are left out of it. Grids built from
   `role=grid`, `table` or `treegrid` elements (MUI, AG Grid) read as tables,
   pinned columns included. A grid or list that draws only the rows in view gives
   those rows with `truncated: true`: scroll it for the rest. `count` is the

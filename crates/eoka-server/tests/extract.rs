@@ -490,3 +490,161 @@ async fn embedded_records_give_way_once_the_page_shows_something_else() {
     assert_eq!(data[0]["title"], "Lamp 1");
     assert!(data[0].get("price").is_none_or(|price| *price != 11.0));
 }
+
+async fn shown_page(html: &str) -> (Browser, Page) {
+    let browser = Browser::launch().await.unwrap();
+    let page = browser.new_blank_page().await.unwrap();
+    let html = serde_json::to_string(html).unwrap();
+    page.eval(&format!("document.body.innerHTML = {html}"))
+        .discard()
+        .await
+        .unwrap();
+    (browser, page)
+}
+
+fn standings(group: &str, extra: &str) -> String {
+    let rows: String = (1..=3)
+        .map(|n| {
+            format!(
+                "<tr><td>Team {group}{n}{extra}</td><td>{n}</td><td>{}</td></tr>",
+                n * 3
+            )
+        })
+        .collect();
+    format!("<h2>Group {group}</h2><table class=\"group {group}\"><thead><tr><th>Team</th><th>Won</th><th>Points</th></tr></thead><tbody>{rows}</tbody></table>")
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn tables_side_by_side_stay_tables() {
+    let sections: String = ["A", "B", "C", "D"]
+        .iter()
+        .map(|group| format!("<section>{}</section>", standings(group, "")))
+        .collect();
+    let siblings: String = ["A", "B", "C", "D"]
+        .iter()
+        .map(|group| {
+            standings(group, "")
+                .replace("<thead>", "")
+                .replace("</thead>", "")
+        })
+        .collect();
+    for html in [sections, siblings] {
+        let (_browser, page) = shown_page(&html).await;
+        let extracted = eoka_server::extract::extract(&page, ExtractArgs::default())
+            .await
+            .unwrap();
+        assert_eq!(extracted.groups.len(), 4, "{:?}", extracted.groups);
+        assert_eq!(extracted.groups[1].name, "Group B");
+        assert_eq!(extracted.groups[1].columns, ["Team", "Won", "Points"]);
+        assert_eq!(extracted.groups[1].rows[2], ["Team B3", "3", "9"]);
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn a_field_of_few_cards_or_of_equal_numbers_is_kept() {
+    let cards: String = (0..10)
+        .map(|n| {
+            let badge = if n % 5 == 0 { "<b class=badge>Sold out</b>" } else { "" };
+            let was = if n == 5 { "<s class=was>$80</s>" } else { "" };
+            format!("<li class=card><h3>Lamp {n}</h3><span class=price>$5</span>{badge}{was}<button>Buy</button></li>")
+        })
+        .collect();
+    let (_browser, page) = shown_page(&format!("<ul>{cards}</ul>")).await;
+    let extracted = eoka_server::extract::extract(&page, ExtractArgs::default())
+        .await
+        .unwrap();
+    let list = &extracted.groups[0];
+    assert_eq!(list.columns, ["title", "price", "other"]);
+    assert_eq!(list.rows[0], ["Lamp 0", "$5", "Sold out"]);
+    assert_eq!(list.rows[1], ["Lamp 1", "$5", ""]);
+    assert_eq!(list.rows[5], ["Lamp 5", "$5", "Sold out | $80"]);
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn a_list_stays_when_its_tables_do_not_tell_all_of_it() {
+    let cards: String = (0..4)
+        .map(|n| format!("<div class=card><h3>Lamp {n}</h3><b class=price>${n}5</b><table><thead><tr><th>Part</th><th>Size</th></tr></thead><tbody><tr><td>Foot {n}</td><td>{n}</td></tr><tr><td>Shade {n}</td><td>1{n}</td></tr></tbody></table></div>"))
+        .collect();
+    let days: String = (0..12)
+        .map(|n| format!("<section>{}</section>", standings(&format!("D{n}"), "")))
+        .collect();
+    for (html, wanted) in [(cards, "$35"), (days, "Team D112")] {
+        let (_browser, page) = shown_page(&html).await;
+        let extracted = eoka_server::extract::extract(&page, ExtractArgs::default())
+            .await
+            .unwrap();
+        let rows = extracted.groups.iter().flat_map(|group| &group.rows);
+        assert!(
+            rows.flatten().any(|cell| cell.contains(wanted)),
+            "{wanted}: {:?}",
+            extracted.groups
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn rare_long_texts_do_not_swell_a_list() {
+    let long = "A paragraph that only one of the stories has, and that goes on. ".repeat(4);
+    let stories: String = (0..10)
+        .map(|n| {
+            let extra: String = (0..n % 7)
+                .map(|p| format!("<p class=\"part{p}{n}\">{long}</p>"))
+                .collect();
+            let badge = if n == 3 { "<b class=badge>New</b>" } else { "" };
+            format!(
+                "<article class=story><h3>Story {n}</h3>{badge}<p>Lead {n}</p>{extra}</article>"
+            )
+        })
+        .collect();
+    let (_browser, page) = shown_page(&stories).await;
+    let extracted = eoka_server::extract::extract(&page, ExtractArgs::default())
+        .await
+        .unwrap();
+    let list = &extracted.groups[0];
+    let other = list
+        .columns
+        .iter()
+        .position(|name| name == "other")
+        .unwrap();
+    assert_eq!(list.rows[3][other], "New");
+    assert!(list.rows.iter().all(|row| row[other].len() <= 220));
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn read_keeps_whole_tables_with_long_cells_and_links_on_their_own_line() {
+    let extra = " from the northern harbour town";
+    let (_browser, page) = shown_page(&format!(
+        "<h1>Cup</h1>{}{}",
+        standings("A", extra),
+        standings("B", extra)
+    ))
+    .await;
+    let read = eoka_server::extract::read(&page, ReadArgs::default())
+        .await
+        .unwrap();
+    let mut lines = read.text.lines();
+    for part in [
+        "## Group A",
+        "| Team | Won | Points |",
+        "| Team A3 from the northern harbour town | 3 | 9 |",
+        "## Group B",
+        "| Team | Won | Points |",
+        "| Team B1 from the northern harbour town | 1 | 3 |",
+    ] {
+        assert!(lines.any(|line| line == part), "{part:?} in {}", read.text);
+    }
+    let paragraph = "<p>The council looked at the plan for the bridge, which opens in spring, and asked for numbers on noise, cost and traffic.</p>".repeat(4);
+    let (_browser, page) = shown_page(&format!(
+        "<article>{paragraph}<div><a href=/report.pdf>Download the report</a></div>{paragraph}</article>"
+    ))
+    .await;
+    let read = eoka_server::extract::read(&page, ReadArgs::default())
+        .await
+        .unwrap();
+    position(&read.text, "Download the report");
+}

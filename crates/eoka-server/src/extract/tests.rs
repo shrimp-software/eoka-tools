@@ -2,7 +2,7 @@ use super::schema::fill;
 use super::{paginate, Piece};
 use eoka_protocol::ReadArgs;
 use eoka_protocol::{ExtractedGroup, PageExtract};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 fn page(groups: Vec<ExtractedGroup>) -> PageExtract {
@@ -115,6 +115,104 @@ fn numbers_keep_signs_grouping_decimals_and_suffixes() {
             json!(10.0),
             json!(null),
             json!(500_000_000.0)
+        ]
+    );
+}
+
+fn filled(kind: &str, texts: &[&str]) -> Vec<Value> {
+    let schema = json!({"type": "array", "items": {"type": "object", "properties": {"value": {"type": kind}}}});
+    let rows: Vec<[&str; 1]> = texts.iter().map(|text| [*text]).collect();
+    let rows: Vec<&[&str]> = rows.iter().map(<[&str; 1]>::as_slice).collect();
+    let (data, _) = fill(&schema, &page(vec![group(&["value"], &rows)]), "").unwrap();
+    data.as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["value"].clone())
+        .collect()
+}
+
+#[test]
+fn numbers_are_read_as_each_country_writes_them() {
+    for (text, value) in [
+        ("14,24 EUR", 14.24),
+        ("1.299,00 €", 1299.0),
+        ("€ 1.299,-", 1299.0),
+        ("3.713.898,52 EUR", 3_713_898.52),
+        ("1 299,00 €", 1299.0),
+        ("5 580 326,70 zł", 5_580_326.7),
+        ("12 500 kr", 12500.0),
+        ("Now 1 299 kr", 1299.0),
+        ("1 234 avis", 1234.0),
+        ("CHF 1'299.50", 1299.5),
+        ("€1,299", 1299.0),
+        ("1,29,900", 129_900.0),
+        ("$1,234,567.89", 1_234_567.89),
+        ("0,125", 0.125),
+        ("1.299", 1.299),
+        ("Version 1.2.3", 1.2),
+        ("-$5.00", -5.0),
+        ("−3 °C", -3.0),
+        ("Model 15 128 GB", 15.0),
+    ] {
+        assert_eq!(filled("number", &[text]), [json!(value)], "{text}");
+    }
+}
+
+#[test]
+fn a_unit_is_not_a_factor() {
+    assert_eq!(
+        filled(
+            "integer",
+            &[
+                "3 beds",
+                "2 baths",
+                "12 months",
+                "30 kg",
+                "500 ml",
+                "14 m",
+                "5 miles"
+            ]
+        ),
+        [3, 2, 12, 30, 500, 14, 5]
+    );
+    assert_eq!(
+        filled(
+            "integer",
+            &["5K", "12k views", "1.2M", "3m", "2 million", "1.5bn", "1 B"]
+        ),
+        [
+            5000,
+            12000,
+            1_200_000,
+            3_000_000,
+            2_000_000,
+            1_500_000_000,
+            1_000_000_000
+        ]
+    );
+}
+
+#[test]
+fn a_boolean_reads_words_not_letters() {
+    assert_eq!(
+        filled(
+            "boolean",
+            &[
+                "In stock now",
+                "Available now",
+                "Not available",
+                "No",
+                "Sold out",
+                "Unknown"
+            ]
+        ),
+        [
+            json!(true),
+            json!(true),
+            json!(false),
+            json!(false),
+            json!(false),
+            Value::Null
         ]
     );
 }

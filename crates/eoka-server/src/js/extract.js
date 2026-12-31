@@ -203,7 +203,7 @@ function (options, ...nodes) {
             }
         }
         const filled = body.filter((row) => row.some((cell) => cell));
-        groups.push({ element, kind: 'table', lines: () => [...element.rows], ...unseen, columns, rows: body.map((row, r) => pick.map((get) => get(row, r))).filter((row) => row.some((cell) => cell)), score: filled.length * columns.length * 2 });
+        groups.push({ element, kind: 'table', headed: header.some((name) => name), lines: () => [...element.rows], ...unseen, columns, rows: body.map((row, r) => pick.map((get) => get(row, r))).filter((row) => row.some((cell) => cell)), score: filled.length * columns.length * 2 });
     }
     function* owned(node, wanted) {
         for (const child of elementChildren(node)) {
@@ -340,6 +340,16 @@ function (options, ...nodes) {
         const word = classes.find((name) => /^[A-Za-z][A-Za-z_-]{2,30}$/.test(name) && !/^(css|sc|jsx|svelte|ng)-/.test(name));
         return word || (tag || 'text').toLowerCase();
     }
+    function shortValues(values) {
+        const kept = [];
+        let room = 200;
+        for (const value of values) {
+            if (!value || value.length > 80 || value.length > room) continue;
+            kept.push(value);
+            room -= value.length;
+        }
+        return kept.join(' | ');
+    }
     function listGroup(container, members) {
         const items = [];
         let unread = 0;
@@ -366,10 +376,11 @@ function (options, ...nodes) {
         const keys = [];
         const columnsSeen = [];
         const constant = new Set();
+        const rare = [];
         for (const [key, entry] of order) {
-            if (presence.get(key) < Math.max(2, items.length * 0.3)) continue;
+            if (presence.get(key) < Math.max(2, items.length * 0.3)) { if (!key.includes('@')) rare.push(key); continue; }
             const column = items.map((values) => values.get(key)?.value || '');
-            if (new Set(column).size === 1) { constant.add(key); continue; }
+            if (new Set(column).size === 1 && (key.includes('@') || !/\d/.test(column[0]))) { constant.add(key); continue; }
             if (key.endsWith('@href') && constant.has(key.slice(0, -5))) continue;
             const joined = column.join('\u0000');
             if (columnsSeen.includes(joined)) continue;
@@ -382,12 +393,24 @@ function (options, ...nodes) {
             const [label] = labels;
             return labels.size === 1 && label ? label : entry.name;
         };
-        const columns = uniqueNames(keys.map(labelled));
+        const columns = keys.map(labelled);
         const rows = items.map((values) => keys.map(([key]) => values.get(key)?.value || ''));
         const length = rows.reduce((sum, row) => sum + row.join('').length, 0) / rows.length;
         const linkOnly = keys.length <= 2 && keys.some(([, entry]) => entry.name.endsWith(' url'));
         const constants = [...constant].filter((key) => !key.includes('@')).map((key) => items.find((values) => values.has(key)).get(key).value);
-        groups.push({ element: container, kind: 'list', unread, constants, lines: () => members.map(([first]) => first), columns, rows, score: rows.length * Math.min(columns.length, 6) * Math.sqrt(Math.min(length, 400)) / (linkOnly ? 3 : 1) });
+        const score = rows.length * Math.min(columns.length, 6) * Math.sqrt(Math.min(length, 400)) / (linkOnly ? 3 : 1);
+        const inTable = (key) => /:(?:TABLE|THEAD|TBODY|TFOOT|CAPTION)\./.test(key);
+        const isHeading = (key) => /:H[1-6]\.[^/]*$/.test(key) || /^\d+$/.test(key) && members.every((chunk) => /^(H[1-6]|TABLE)$/.test(chunk[key]?.tagName || 'TABLE'));
+        const shownKeys = [...keys.map(([key]) => key), ...rare];
+        const tabular = shownKeys.some(inTable) && shownKeys.every((key) => inTable(key) || isHeading(key));
+        if (rare.length) {
+            const extras = items.map((values) => shortValues(rare.map((key) => values.get(key)?.value || '')));
+            if (extras.some((extra) => extra)) {
+                columns.push('other');
+                extras.forEach((extra, i) => rows[i].push(extra));
+            }
+        }
+        groups.push({ element: container, kind: 'list', unread, constants, tabular, lines: () => members.map(([first]) => first), columns: uniqueNames(columns), rows, score });
     }
     function alike(child, model) {
         if (child.tagName !== model.tagName) return false;
@@ -519,9 +542,14 @@ function (options, ...nodes) {
             }
         }
     }
-    groups.sort((a, b) => b.score - a.score);
+    const headedTables = groups.filter((group) => group.headed);
+    const candidates = groups.filter((group) => {
+        const inside = group.tabular ? headedTables.filter((table) => group.element.contains(table.element)).length : 0;
+        return !inside || inside > options.max_groups;
+    });
+    candidates.sort((a, b) => b.score - a.score);
     const chosen = [];
-    for (const group of groups) {
+    for (const group of candidates) {
         if (chosen.length >= options.max_groups) { truncated = true; break; }
         if (chosen.some((other) => other.element.contains(group.element) || group.element.contains(other.element))) continue;
         chosen.push(group);
