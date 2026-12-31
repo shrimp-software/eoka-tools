@@ -231,6 +231,13 @@ impl Engine {
         let capture = args.capture.as_deref().map(std::path::PathBuf::from);
         let respond = args.respond.as_deref().map(std::path::PathBuf::from);
         let status = args.status;
+        if let Some(path) = &respond {
+            super::intercept_files::check_readable(path)
+                .await
+                .map_err(|message| {
+                    ServerError::coded(eoka_protocol::DetailCode::InvalidInput, message)
+                })?;
+        }
 
         let id = self
             .intercept

@@ -25,6 +25,7 @@ use model::{
 
 const NO_UPLOADS: usize = 1;
 const STOP_LIMIT: Duration = Duration::from_millis(250);
+const LAST_BODIES_LIMIT: Duration = Duration::from_secs(30);
 const OTHER_TAB_PATIENCE: Duration = Duration::from_millis(500);
 
 #[derive(Clone)]
@@ -198,16 +199,52 @@ impl NetworkRecorder {
             let store = self.store.lock().await;
             (store.config.clone(), store.recorded.clone())
         };
-        let recording = self.update(NetworkStore::stop).await;
+        let mut stopped = 0;
+        let recording = self
+            .update(|store| {
+                store.stop();
+                stopped = store.settings;
+            })
+            .await;
         if config.capture_bodies {
             let sessions = tabs
                 .iter()
                 .map(|tab| tab.page.session())
                 .filter(|session| recorded.contains_key(session.session_id().as_str()));
-            let quiet = sessions.map(|session| configure(session, &config, NO_UPLOADS));
+            let sessions: Vec<CdpSession> = sessions.cloned().collect();
+            let quiet = sessions
+                .iter()
+                .map(|session| configure(session, &config, NO_UPLOADS));
             let _ = tokio::time::timeout(STOP_LIMIT, futures_util::future::join_all(quiet)).await;
+            tokio::spawn(self.clone().drop_kept_bodies(sessions, stopped));
         }
         recording
+    }
+
+    async fn drop_kept_bodies(self, sessions: Vec<CdpSession>, stopped: u64) {
+        let deadline = Instant::now() + LAST_BODIES_LIMIT;
+        loop {
+            let changed = self.notify.notified();
+            let store = self.store.lock().await;
+            if store.settings != stopped {
+                return;
+            }
+            let waiting = store.body_pending > 0 || !store.in_flight.is_empty();
+            if !waiting || Instant::now() >= deadline {
+                let config = NetworkConfig {
+                    capture_bodies: false,
+                    ..NetworkConfig::default()
+                };
+                let dropped = sessions
+                    .iter()
+                    .map(|session| configure(session, &config, NO_UPLOADS));
+                let _ =
+                    tokio::time::timeout(STOP_LIMIT, futures_util::future::join_all(dropped)).await;
+                return;
+            }
+            drop(store);
+            let _ = tokio::time::timeout_at(deadline.into(), changed).await;
+        }
     }
 
     pub async fn clear(&self) -> NetworkCleared {
