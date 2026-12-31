@@ -726,6 +726,30 @@ impl AgentSession {
         capture.snapshot(&refs, include_all).await
     }
 
+    async fn listed_again(
+        &self,
+        tab: &str,
+        before: &AgentObservation,
+        after: &AgentObservation,
+    ) -> Result<AgentObservation> {
+        let seen = before
+            .controls
+            .iter()
+            .rposition(|control| !control.target.is_empty())
+            .map_or(0, |last| last + 1);
+        let grown = if seen == before.total_controls {
+            after.total_controls.saturating_sub(seen)
+        } else {
+            0
+        };
+        let limit = (seen + grown).min(MAX_FOLLOWED);
+        if limit <= after.controls.len() {
+            return Ok(after.clone());
+        }
+        let whole = self.reveal(tab, &after.observation_id, 0, limit).await?;
+        paginate(&whole, 0, limit)
+    }
+
     async fn changes(
         &self,
         tab: &str,
@@ -1449,8 +1473,9 @@ impl AgentSession {
             let (view, before) = self.capture(Some(browser), page, &observe_args).await?;
             let changes = match before {
                 Some(before) => {
-                    self.changes(page.target_id().as_str(), &before, &view)
-                        .await
+                    let tab = page.target_id().as_str();
+                    let listed = self.listed_again(tab, &before, &view).await?;
+                    self.changes(tab, &before, &listed).await
                 }
                 None => None,
             };
@@ -1540,6 +1565,7 @@ const MAX_LISTED: usize = 200;
 const CHANGED_TEXT: usize = 400;
 const MAX_REMOVED_CHECKS: usize = 200;
 const MAX_LABELS: usize = 5000;
+const MAX_FOLLOWED: usize = 1000;
 
 fn paginate(
     observation: &AgentObservation,

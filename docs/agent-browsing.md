@@ -72,8 +72,9 @@ A flag that is not printed is off. A step prints its outcome (`click: verified
 (52 ms)`, or the status, the effect it saw and the operation ID when it is not
 verified), then `changes`: what changed on the same document since the tab's
 previous observation (`url`, `title`, new headings and messages, new `text:`,
-`+` added, `~` changed and `- @eN` removed controls). After a navigation, or
-when the change is larger than the view, it prints the full observation.
+`+` added, `~` changed and `- @eN` removed controls, including those that a
+later page of the view or `snapshot` listed). After a navigation, or when the change
+is larger than the view, it prints the full observation.
 
 ## Reading content
 

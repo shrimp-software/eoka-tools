@@ -1548,3 +1548,38 @@ async fn a_dialog_on_a_crowded_page_is_reported_when_it_opens_and_when_it_closes
     assert!(changes.added.is_empty(), "{:?}", changes.added);
     assert_eq!(changes.removed.len(), 2);
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn a_step_reports_a_control_that_only_a_later_page_of_the_view_listed() {
+    let browser = browser().await;
+    let page = browser.new_blank_page().await.unwrap();
+    page.eval("document.body.innerHTML=Array.from({length:60},(_,i)=>`<button onclick=\"this.textContent='Done ${i}'\">Pay ${i}</button>`).join('')+'<button onclick=\"document.querySelector(`button:nth-of-type(56)`).remove()\">Drop</button><button onclick=\"document.body.insertAdjacentHTML(`beforeend`,`<button>Extra</button>`)\">Add</button>'").discard().await.unwrap();
+    let (_directory, operations, agent) = session();
+    agent.snapshot(&page, false).await.unwrap();
+    let view = agent.list(&page).await.unwrap();
+    let target = |name: &str| target_of(&view, name);
+    let click = |target: String| {
+        agent.step(
+            &browser,
+            &browser,
+            &page,
+            &operations,
+            explore(AgentAction::Click {
+                target,
+                human: false,
+            }),
+        )
+    };
+    let paid = click(target("Pay 50")).await.unwrap();
+    assert_eq!(paid.observation.unwrap().controls.len(), 40);
+    let changed = paid.changes.unwrap().changed;
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].name, "Done 50");
+    assert_eq!(changed[0].target, target("Pay 50"));
+    let dropped = click(target("Drop")).await.unwrap().changes.unwrap();
+    assert_eq!(dropped.removed, [target("Pay 55")]);
+    let added = click(target("Add")).await.unwrap().changes.unwrap().added;
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].name, "Extra");
+}
