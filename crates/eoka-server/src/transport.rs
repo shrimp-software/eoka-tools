@@ -117,9 +117,17 @@ fn parse(bytes: &[u8]) -> Frame {
                 .map_or(Value::Null, Value::from);
             Frame::Error {
                 id,
-                error: ServerError::invalid_params(error.to_string()),
+                error: ServerError::invalid_params(unreadable(&error.to_string())),
             }
         }
+    }
+}
+
+fn unreadable(reason: &str) -> String {
+    if reason.contains("hex escape") {
+        format!("the request holds half of a surrogate pair, such as a string cut in the middle of an emoji; send whole characters ({reason})")
+    } else {
+        reason.to_owned()
     }
 }
 
@@ -252,6 +260,18 @@ mod tests {
             let received = request.params["arguments"][0].as_f64().unwrap();
             let sent: f64 = text.parse().unwrap();
             assert_eq!(received.to_bits(), sent.to_bits(), "{text}");
+        }
+    }
+
+    #[test]
+    fn half_an_emoji_is_refused_in_plain_words_and_keeps_the_request_id() {
+        for text in [r"\ud83d", r"a\ud83d b", r"\ud83dA"] {
+            let line = format!(r#"{{"id":7,"method":"eval","params":{{"code":"{text}"}}}}"#);
+            let Frame::Error { id, error } = parse(line.as_bytes()) else {
+                panic!("{text} must be refused");
+            };
+            assert_eq!(id, 7, "{text}");
+            assert!(error.message.contains("emoji"), "{}", error.message);
         }
     }
 
