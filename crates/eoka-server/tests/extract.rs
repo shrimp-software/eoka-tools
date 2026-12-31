@@ -561,3 +561,38 @@ async fn a_field_of_few_cards_or_of_equal_numbers_is_kept() {
     assert_eq!(list.rows[1], ["Lamp 1", "$5", ""]);
     assert_eq!(list.rows[5], ["Lamp 5", "$5", "Sold out | $80"]);
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn read_keeps_whole_tables_with_long_cells_and_links_on_their_own_line() {
+    let extra = " from the northern harbour town";
+    let (_browser, page) = shown_page(&format!(
+        "<h1>Cup</h1>{}{}",
+        standings("A", extra),
+        standings("B", extra)
+    ))
+    .await;
+    let read = eoka_server::extract::read(&page, ReadArgs::default())
+        .await
+        .unwrap();
+    let mut lines = read.text.lines();
+    for part in [
+        "## Group A",
+        "| Team | Won | Points |",
+        "| Team A3 from the northern harbour town | 3 | 9 |",
+        "## Group B",
+        "| Team | Won | Points |",
+        "| Team B1 from the northern harbour town | 1 | 3 |",
+    ] {
+        assert!(lines.any(|line| line == part), "{part:?} in {}", read.text);
+    }
+    let paragraph = "<p>The council looked at the plan for the bridge, which opens in spring, and asked for numbers on noise, cost and traffic.</p>".repeat(4);
+    let (_browser, page) = shown_page(&format!(
+        "<article>{paragraph}<div><a href=/report.pdf>Download the report</a></div>{paragraph}</article>"
+    ))
+    .await;
+    let read = eoka_server::extract::read(&page, ReadArgs::default())
+        .await
+        .unwrap();
+    position(&read.text, "Download the report");
+}
