@@ -366,10 +366,11 @@ function (options, ...nodes) {
         const keys = [];
         const columnsSeen = [];
         const constant = new Set();
+        const rare = [];
         for (const [key, entry] of order) {
-            if (presence.get(key) < Math.max(2, items.length * 0.3)) continue;
+            if (presence.get(key) < Math.max(2, items.length * 0.3)) { if (!key.includes('@')) rare.push(key); continue; }
             const column = items.map((values) => values.get(key)?.value || '');
-            if (new Set(column).size === 1) { constant.add(key); continue; }
+            if (new Set(column).size === 1 && (key.includes('@') || !/\d/.test(column[0]))) { constant.add(key); continue; }
             if (key.endsWith('@href') && constant.has(key.slice(0, -5))) continue;
             const joined = column.join('\u0000');
             if (columnsSeen.includes(joined)) continue;
@@ -382,14 +383,18 @@ function (options, ...nodes) {
             const [label] = labels;
             return labels.size === 1 && label ? label : entry.name;
         };
-        const columns = uniqueNames(keys.map(labelled));
+        const columns = keys.map(labelled);
         const rows = items.map((values) => keys.map(([key]) => values.get(key)?.value || ''));
         const length = rows.reduce((sum, row) => sum + row.join('').length, 0) / rows.length;
         const linkOnly = keys.length <= 2 && keys.some(([, entry]) => entry.name.endsWith(' url'));
         const constants = [...constant].filter((key) => !key.includes('@')).map((key) => items.find((values) => values.has(key)).get(key).value);
         const score = rows.length * Math.min(columns.length, 6) * Math.sqrt(Math.min(length, 400)) / (linkOnly ? 3 : 1);
         const tabular = keys.filter(([key]) => /:(?:TABLE|THEAD|TBODY|TFOOT|CAPTION)\./.test(key)).length * 2 >= keys.length;
-        groups.push({ element: container, kind: 'list', unread, constants, tabular, lines: () => members.map(([first]) => first), columns, rows, score });
+        if (rare.length) {
+            columns.push('other');
+            items.forEach((values, i) => rows[i].push(rare.map((key) => values.get(key)?.value).filter(Boolean).join(' | ')));
+        }
+        groups.push({ element: container, kind: 'list', unread, constants, tabular, lines: () => members.map(([first]) => first), columns: uniqueNames(columns), rows, score });
     }
     function alike(child, model) {
         if (child.tagName !== model.tagName) return false;

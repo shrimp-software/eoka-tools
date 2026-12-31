@@ -540,3 +540,24 @@ async fn tables_side_by_side_stay_tables() {
         assert_eq!(extracted.groups[1].rows[2], ["Team B3", "3", "9"]);
     }
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn a_field_of_few_cards_or_of_equal_numbers_is_kept() {
+    let cards: String = (0..10)
+        .map(|n| {
+            let badge = if n % 5 == 0 { "<b class=badge>Sold out</b>" } else { "" };
+            let was = if n == 5 { "<s class=was>$80</s>" } else { "" };
+            format!("<li class=card><h3>Lamp {n}</h3><span class=price>$5</span>{badge}{was}<button>Buy</button></li>")
+        })
+        .collect();
+    let (_browser, page) = shown_page(&format!("<ul>{cards}</ul>")).await;
+    let extracted = eoka_server::extract::extract(&page, ExtractArgs::default())
+        .await
+        .unwrap();
+    let list = &extracted.groups[0];
+    assert_eq!(list.columns, ["title", "price", "other"]);
+    assert_eq!(list.rows[0], ["Lamp 0", "$5", "Sold out"]);
+    assert_eq!(list.rows[1], ["Lamp 1", "$5", ""]);
+    assert_eq!(list.rows[5], ["Lamp 5", "$5", "Sold out | $80"]);
+}
