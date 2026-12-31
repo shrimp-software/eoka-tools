@@ -476,7 +476,7 @@ impl AppState {
 
 const BROWSER_LOST: &str =
     "Chrome exited or its connection dropped (it crashed or was killed), so this session's tabs are gone.";
-const BROWSER_LOST_HINT: &str =
+pub(crate) const BROWSER_LOST_HINT: &str =
     "Close this browser session and launch or connect a new one; retrying in this session cannot succeed.";
 
 fn note_failure(slot: &mut Option<ServerError>, context: &str, error: eoka::Error) {

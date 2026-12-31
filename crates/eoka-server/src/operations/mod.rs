@@ -43,6 +43,7 @@ struct ActiveOperation {
     done: watch::Sender<Option<OperationRecord>>,
 }
 
+const BROWSER_LOST: eoka_protocol::DetailCode = eoka_protocol::DetailCode::BrowserLost;
 const POLL_FIRST: Duration = Duration::from_millis(25);
 const DIALOG_NOTICE: Duration = Duration::from_secs(1);
 const DIALOG_POLL: Duration = Duration::from_millis(50);
@@ -401,6 +402,8 @@ impl OperationManager {
                     .and_then(|result| result.as_ref().err())
                     .map(|error| {
                         let detail = unready_target(diagnostic(error, &sensitive, &id));
+                        let detail =
+                            lost_browser(detail, error, page.session().transport().is_closed());
                         partial_match(detail, error, recorded.1.expect.as_ref())
                     })
                     .map(|detail| without_frames(detail, kind, unpainted))
@@ -447,6 +450,9 @@ impl OperationManager {
                             }
                             None => unconfirmed(record, "operation_canceled"),
                         },
+                    }
+                    if let Some(error) = record.error.as_ref().filter(|error| is_lost(error)) {
+                        record.error_code = Some(error.code.clone());
                     }
                 })
                 .await;
@@ -697,6 +703,26 @@ fn diagnostic(
             phase: Some(phase.into()),
             ..Default::default()
         })
+}
+
+fn lost_browser(
+    mut detail: eoka_protocol::ErrorDetail,
+    error: &Error,
+    transport_closed: bool,
+) -> eoka_protocol::ErrorDetail {
+    let cause = match error.detail() {
+        eoka::Detail::Action { cause, .. } => &**cause,
+        _ => error,
+    };
+    if transport_closed && cause.code() == eoka::ErrorCode::Transport {
+        detail.code = BROWSER_LOST.as_str().into();
+        detail.hint = Some(crate::state::BROWSER_LOST_HINT.into());
+    }
+    detail
+}
+
+fn is_lost(detail: &eoka_protocol::ErrorDetail) -> bool {
+    detail.code == BROWSER_LOST.as_str()
 }
 
 fn unconfirmed(record: &mut OperationRecord, code: &str) {

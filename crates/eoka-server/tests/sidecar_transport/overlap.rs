@@ -233,6 +233,35 @@ fn losing_chrome_ends_every_overlapping_call_at_once() {
 #[test]
 #[cfg(target_os = "linux")]
 #[ignore = "requires Chrome"]
+fn losing_chrome_makes_running_and_later_actions_browser_lost() {
+    let (mut tabs, _, page) = overlapping();
+    let perform = |id: &str| {
+        json!({"pageId":page,"operation_id":id,
+            "action":{"kind":"fill","target":css("#never"),"value":"a"}})
+    };
+    let running = "00000000-0000-4000-8000-000000000001";
+    let later = "00000000-0000-4000-8000-000000000002";
+    tabs.ok("actions.perform", perform(running));
+    let chrome = browser_pid(&tabs.root.path().join("profile")).unwrap();
+    let killed = std::process::Command::new("kill")
+        .args(["-9", &chrome.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    for id in [running, later] {
+        if id == later {
+            tabs.ok("actions.perform", perform(later));
+        }
+        let record = tabs.ok("operations.wait", json!({"id":id,"timeout_ms":10_000}));
+        assert_eq!(record["error_code"], "browser_lost", "{record}");
+        assert_eq!(record["error"]["code"], "browser_lost", "{record}");
+        assert_eq!(record["error"]["retryable"], false, "{record}");
+    }
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+#[ignore = "requires Chrome"]
 fn losing_chrome_ends_a_network_wait() {
     let (mut tabs, _, page) = overlapping();
     tabs.ok("network.record.start", json!({"pageId":page}));
