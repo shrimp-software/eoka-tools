@@ -1,0 +1,31 @@
+[package]
+name = "eoka-amazon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Example MCP server: search and order on Amazon in a persistent eoka profile"
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[[bin]]
+name = "eoka-amazon"
+path = "src/main.rs"
+
+[dependencies]
+eoka = { workspace = true }
+eoka-protocol = { workspace = true }
+anyhow = { workspace = true }
+rmcp = { version = "3.0.1", features = ["server", "transport-io"] }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
