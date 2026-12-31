@@ -397,6 +397,7 @@
     };
     const inProse = (row, name) => (row.innerText || '').split(/[\n\t]+/).map(squash)
         .some(line => line !== name && line.includes(name));
+    const textFollows = el => el.nextSibling?.nodeType === Node.TEXT_NODE && /[\p{L}\p{N}]/u.test(el.nextSibling.data);
     const composedParent = el => el.parentElement || el.getRootNode().host || null;
     const looksLikeSiblings = el => {
         const kindOf = node => node.classList[0] || (node.localName.includes('-') ? node.localName : '');
@@ -464,7 +465,7 @@
             const [role, name, flags] = controls[index];
             if (!LABELLED.has(role) || flags & 1024 || (name && heldBy(index, document.documentElement) < 2)) continue;
             const row = rowLines(index);
-            if (!row || (name && role === 'link' && inProse(row.el, name))) continue;
+            if (!row || (name && role === 'link' && textFollows(elements[index]) && inProse(row.el, name))) continue;
             const others = row.others.filter(line => line.length > 2);
             if (!others.length) continue;
             if (!groups.has(peerKey(index))) groups.set(peerKey(index), []);

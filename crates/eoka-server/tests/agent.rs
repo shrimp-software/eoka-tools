@@ -1433,7 +1433,7 @@ async fn controls_that_look_alike_say_which_row_they_are_in() {
     let view = view_of(
         &browser,
         &format!(
-            "<button>New</button><table>{}{}{}</table><div class=card><h3>A very long title that does not fit in the space</h3><button>Buy</button></div><div class=card><h3>Pen</h3><button>Buy</button></div><p>5 points | <a href=/a>hide</a></p><p>6 points | <a href=/b>hide</a></p>",
+            "<button>New</button><table>{}{}{}</table><div class=card><h3>A very long title that does not fit in the space</h3><button>Buy</button></div><div class=card><h3>Pen</h3><button>Buy</button></div><p>5 points | <a href=/a>hide</a></p><p>6 points | <a href=/b>hide</a></p><ul><li>Oak table <a href=/c>Change</a> <a href=/d>Drop</a></li><li>Elm chair <a href=/e>Change</a> <a href=/f>Drop</a></li><li>By <a href=/g>Ann</a> on Monday</li><li>By <a href=/h>Ann</a> on Friday</li></ul>",
             row("1", "Ava"),
             row("2", "Ben"),
             row("3", "Cy L")
@@ -1455,6 +1455,12 @@ async fn controls_that_look_alike_say_which_row_they_are_in() {
             ("Buy", Some("Pen")),
             ("hide", None),
             ("hide", None),
+            ("Change", Some("Oak table")),
+            ("Drop", Some("Oak table")),
+            ("Change", Some("Elm chair")),
+            ("Drop", Some("Elm chair")),
+            ("Ann", None),
+            ("Ann", None),
         ]
     );
 }
