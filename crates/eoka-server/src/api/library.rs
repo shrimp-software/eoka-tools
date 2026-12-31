@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use eoka_protocol::{ApiList, ApiSpec};
 
-use crate::script::library::{keep_in, key, site, EXTENSION};
+use crate::script::library::{keep_in, key, names_another_site, site, EXTENSION};
 
 pub fn directory() -> Result<PathBuf, String> {
     crate::operations::store::state_directory()
@@ -27,6 +27,19 @@ pub fn load_from(directory: &Path, name: &str) -> Result<Option<ApiSpec>, String
 }
 
 pub fn kept_in(directory: &Path, wanted: impl Fn(&str) -> bool) -> impl Iterator<Item = ApiSpec> {
+    texts_in(directory, wanted).filter_map(|(name, yaml)| spec(name, &yaml))
+}
+
+fn spec(name: String, yaml: &str) -> Option<ApiSpec> {
+    let mut spec: ApiSpec = serde_yaml::from_str(yaml).ok()?;
+    spec.name = name;
+    Some(spec)
+}
+
+fn texts_in(
+    directory: &Path,
+    wanted: impl Fn(&str) -> bool,
+) -> impl Iterator<Item = (String, String)> {
     let mut files: Vec<(String, PathBuf)> = std::fs::read_dir(directory)
         .into_iter()
         .flatten()
@@ -41,16 +54,20 @@ pub fn kept_in(directory: &Path, wanted: impl Fn(&str) -> bool) -> impl Iterator
         })
         .collect();
     files.sort();
-    files.into_iter().filter_map(|(name, path)| {
-        let mut spec: ApiSpec = serde_yaml::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
-        spec.name = name;
-        Some(spec)
-    })
+    files
+        .into_iter()
+        .filter_map(|(name, path)| Some((name, std::fs::read_to_string(path).ok()?)))
 }
 
 pub fn list_in(directory: &Path, url: Option<&str>) -> ApiList {
     let wanted = url.map(site);
-    let apis = kept_in(directory, |_| true)
+    let apis = texts_in(directory, |_| true)
+        .filter(|(_, yaml)| {
+            wanted
+                .as_ref()
+                .is_none_or(|wanted| !names_another_site(yaml, &["site"], wanted.as_deref()))
+        })
+        .filter_map(|(name, yaml)| spec(name, &yaml))
         .filter(|spec| {
             wanted
                 .as_ref()

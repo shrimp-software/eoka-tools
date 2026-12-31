@@ -1572,6 +1572,60 @@ fn a_script_named_like_a_windows_device_is_kept_and_loaded() {
 }
 
 #[test]
+fn a_kept_script_of_another_site_is_recognized_without_reading_it_whole() {
+    use super::library::{list_in, names_another_site};
+    let address = ["target", "url"];
+    let steps = "actions:\n- fill:\n    value: 'target: https://shop.test/'\n";
+    let told_apart = [
+        format!("name: a\ntarget:\n  url: https://other.test/login\n{steps}"),
+        format!("target:\n\n# start\n  headless: true\n  url: \"https://other.test\"\n{steps}"),
+        format!("{steps}target: {{ url: 'http://www.OTHER.test:81/' }}\n"),
+    ];
+    let read_whole = [
+        format!("\"target\":\n  url: https://other.test/\n{steps}"),
+        format!("target: {{\n  url: https://other.test/\n}}\n{steps}"),
+        format!("name: &start https://other.test/\ntarget:\n  url: *start\n{steps}"),
+        "{ target: { url: https://other.test/ }, name: b }".to_owned(),
+    ];
+    let same_site = [
+        format!("name: https://other.test/\ntarget:\n  url: https://www.shop.test/x\n{steps}"),
+        format!("\"target\": {{ url: https://shop.test/ }}\n{steps}"),
+        format!("target: {{\n  url: https://shop.test/\n}}\n{steps}"),
+        format!("name: &start https://shop.test/\ntarget:\n  url: *start\n{steps}"),
+    ];
+    let directory = tempfile::tempdir().unwrap();
+    for (kind, yamls) in [
+        ("apart", told_apart.as_slice()),
+        ("whole", &read_whole),
+        ("same", &same_site),
+    ] {
+        for (index, yaml) in yamls.iter().enumerate() {
+            assert_eq!(
+                names_another_site(yaml, &address, Some("shop.test")),
+                kind == "apart",
+                "{yaml}"
+            );
+            let path = directory.path().join(format!("{kind}-{index}.yaml"));
+            std::fs::write(path, yaml).unwrap();
+        }
+    }
+    let names = |url: Option<&str>| -> Vec<String> {
+        list_in(directory.path(), url)
+            .scripts
+            .into_iter()
+            .map(|script| script.name)
+            .collect()
+    };
+    assert_eq!(names(None).len(), 11);
+    assert_eq!(
+        names(Some("https://shop.test/cart")),
+        ["same-0", "same-1", "same-2", "same-3"]
+    );
+    assert_eq!(names(Some("https://other.test/")).len(), 7);
+    assert!(names(Some("about:blank")).is_empty());
+}
+
+#[test]
 fn a_kept_script_is_listed_for_its_site_and_loaded_by_name() {
     let directory = tempfile::tempdir().unwrap();
     let library = directory.path().join("scripts");
