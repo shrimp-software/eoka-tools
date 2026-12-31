@@ -203,7 +203,7 @@ function (options, ...nodes) {
             }
         }
         const filled = body.filter((row) => row.some((cell) => cell));
-        groups.push({ element, kind: 'table', lines: () => [...element.rows], ...unseen, columns, rows: body.map((row, r) => pick.map((get) => get(row, r))).filter((row) => row.some((cell) => cell)), score: filled.length * columns.length * 2 });
+        groups.push({ element, kind: 'table', headed: header.some((name) => name), lines: () => [...element.rows], ...unseen, columns, rows: body.map((row, r) => pick.map((get) => get(row, r))).filter((row) => row.some((cell) => cell)), score: filled.length * columns.length * 2 });
     }
     function* owned(node, wanted) {
         for (const child of elementChildren(node)) {
@@ -387,7 +387,9 @@ function (options, ...nodes) {
         const length = rows.reduce((sum, row) => sum + row.join('').length, 0) / rows.length;
         const linkOnly = keys.length <= 2 && keys.some(([, entry]) => entry.name.endsWith(' url'));
         const constants = [...constant].filter((key) => !key.includes('@')).map((key) => items.find((values) => values.has(key)).get(key).value);
-        groups.push({ element: container, kind: 'list', unread, constants, lines: () => members.map(([first]) => first), columns, rows, score: rows.length * Math.min(columns.length, 6) * Math.sqrt(Math.min(length, 400)) / (linkOnly ? 3 : 1) });
+        const score = rows.length * Math.min(columns.length, 6) * Math.sqrt(Math.min(length, 400)) / (linkOnly ? 3 : 1);
+        const tabular = keys.filter(([key]) => /:(?:TABLE|THEAD|TBODY|TFOOT|CAPTION)\./.test(key)).length * 2 >= keys.length;
+        groups.push({ element: container, kind: 'list', unread, constants, tabular, lines: () => members.map(([first]) => first), columns, rows, score });
     }
     function alike(child, model) {
         if (child.tagName !== model.tagName) return false;
@@ -519,9 +521,11 @@ function (options, ...nodes) {
             }
         }
     }
-    groups.sort((a, b) => b.score - a.score);
+    const headedTables = groups.filter((group) => group.headed);
+    const candidates = groups.filter((group) => !group.tabular || !headedTables.some((table) => group.element.contains(table.element)));
+    candidates.sort((a, b) => b.score - a.score);
     const chosen = [];
-    for (const group of groups) {
+    for (const group of candidates) {
         if (chosen.length >= options.max_groups) { truncated = true; break; }
         if (chosen.some((other) => other.element.contains(group.element) || group.element.contains(other.element))) continue;
         chosen.push(group);

@@ -490,3 +490,53 @@ async fn embedded_records_give_way_once_the_page_shows_something_else() {
     assert_eq!(data[0]["title"], "Lamp 1");
     assert!(data[0].get("price").is_none_or(|price| *price != 11.0));
 }
+
+async fn shown_page(html: &str) -> (Browser, Page) {
+    let browser = Browser::launch().await.unwrap();
+    let page = browser.new_blank_page().await.unwrap();
+    let html = serde_json::to_string(html).unwrap();
+    page.eval(&format!("document.body.innerHTML = {html}"))
+        .discard()
+        .await
+        .unwrap();
+    (browser, page)
+}
+
+fn standings(group: &str, extra: &str) -> String {
+    let rows: String = (1..=3)
+        .map(|n| {
+            format!(
+                "<tr><td>Team {group}{n}{extra}</td><td>{n}</td><td>{}</td></tr>",
+                n * 3
+            )
+        })
+        .collect();
+    format!("<h2>Group {group}</h2><table class=\"group {group}\"><thead><tr><th>Team</th><th>Won</th><th>Points</th></tr></thead><tbody>{rows}</tbody></table>")
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; read and extract regression"]
+async fn tables_side_by_side_stay_tables() {
+    let sections: String = ["A", "B", "C", "D"]
+        .iter()
+        .map(|group| format!("<section>{}</section>", standings(group, "")))
+        .collect();
+    let siblings: String = ["A", "B", "C", "D"]
+        .iter()
+        .map(|group| {
+            standings(group, "")
+                .replace("<thead>", "")
+                .replace("</thead>", "")
+        })
+        .collect();
+    for html in [sections, siblings] {
+        let (_browser, page) = shown_page(&html).await;
+        let extracted = eoka_server::extract::extract(&page, ExtractArgs::default())
+            .await
+            .unwrap();
+        assert_eq!(extracted.groups.len(), 4, "{:?}", extracted.groups);
+        assert_eq!(extracted.groups[1].name, "Group B");
+        assert_eq!(extracted.groups[1].columns, ["Team", "Won", "Points"]);
+        assert_eq!(extracted.groups[1].rows[2], ["Team B3", "3", "9"]);
+    }
+}
