@@ -1116,7 +1116,10 @@ async fn spares(
         } => Some((role.as_str(), name.as_str())),
         _ => None,
     };
-    eoka_server::script::fallbacks(page, element, &primary, role)
+    let Some(known) = eoka_server::script::known(page, element).await else {
+        return Vec::new();
+    };
+    eoka_server::script::fallbacks(page, &known, &primary, role)
         .await
         .into_iter()
         .map(|spec| match &spec.frame_id {
