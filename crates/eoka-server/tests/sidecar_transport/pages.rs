@@ -461,6 +461,41 @@ fn function_eval_names_the_raw_form_when_the_code_is_not_a_function() {
 }
 
 #[test]
+#[ignore = "requires Chrome; storage keys may be named like Storage members"]
+fn saved_state_keeps_storage_keys_named_like_storage_members() {
+    let (root, state, scratch) = directories();
+    let mut server = Sidecar::start(&state, &scratch);
+    let page = launch(&mut server, &root.path().join("profile"));
+    let url = format!("http://{}/page", fixture_server());
+    let mut id = 10;
+    let mut call = |method: &str, mut params: Value| {
+        id += 1;
+        params["pageId"] = json!(page);
+        let reply = server.request(id, method, params);
+        assert!(reply.get("result").is_some(), "{method}: {reply}");
+        reply["result"].clone()
+    };
+    let file = root.path().join("state.json").display().to_string();
+    let keys = json!(["key", "length", "getItem", "__proto__", "plain"]);
+    let read = format!(
+        "() => {keys}.map(key => localStorage.getItem(key) + '/' + sessionStorage.getItem(key))"
+    );
+    call("open", json!({"url": url}));
+    call(
+        "exec",
+        json!({"code": format!("() => {{ for (const key of {keys}) {{ localStorage.setItem(key, 'l'); sessionStorage.setItem(key, 's') }} }}")}),
+    );
+    call("save_state", json!({"path": file}));
+    call(
+        "exec",
+        json!({"code": "() => { localStorage.clear(); sessionStorage.clear() }"}),
+    );
+    call("load_state", json!({"path": file}));
+    let restored = call("eval", json!({"code": read}));
+    assert_eq!(restored, json!(["l/s", "l/s", "l/s", "l/s", "l/s"]));
+}
+
+#[test]
 #[ignore = "requires Chrome"]
 fn scroll_moves_the_box_that_holds_the_page_and_says_when_nothing_moved() {
     let mut tabs = Blocked::current();

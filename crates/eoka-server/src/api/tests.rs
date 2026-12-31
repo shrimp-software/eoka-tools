@@ -167,6 +167,24 @@ fn tokens_are_traced_to_their_source() {
 }
 
 #[test]
+fn a_cursor_that_stays_the_same_still_pages() {
+    let answer = |key: &str, value: &str, id: u32| json!({ key: value, "hits": [{ "id": id }] });
+    for (param, key, first) in [
+        ("scroll_id", "_scroll_id", "DXF1"),
+        ("since", "next_since", "t23"),
+    ] {
+        let exchanges = [
+            get("/api/hits", answer(key, first, 1)),
+            get(&format!("/api/hits?{param}={first}"), answer(key, first, 2)),
+        ];
+        let (spec, _) = compile("hits", &exchanges, &clues());
+        let paging = spec.endpoints.values().next().unwrap().pagination.clone();
+        let paging = paging.map(|paging| (paging.param, paging.next));
+        assert_eq!(paging, Some((param.to_owned(), Some(format!("/{key}")))));
+    }
+}
+
+#[test]
 fn page_and_cursor_pagination_are_detected() {
     let (spec, _) = compile("shop", &shop(), &clues());
     let page = spec.endpoints["search"].pagination.clone();
@@ -509,4 +527,113 @@ fn typescript_names_survive_odd_endpoint_and_param_names() {
     assert!(module.contains("export type Endpoint2faCheckArgs = { \"filter[size]\": string };"));
     assert!(module.contains("export function myShopApi("));
     assert!(module.contains("    endpoint2faCheck: (args: Endpoint2faCheckArgs, "));
+}
+
+fn sent(exchange: &Exchange, given: Value) -> (Prepared, Vec<String>) {
+    let (spec, warnings) = compile("shop", std::slice::from_ref(exchange), &clues());
+    let endpoint = spec.endpoints.values().next().unwrap();
+    let filled = values(endpoint, &args(given)).unwrap();
+    (prepare(&spec, endpoint, &filled, &[]).unwrap(), warnings)
+}
+
+#[test]
+fn a_call_keeps_the_path_as_the_page_wrote_it() {
+    for (path, given) in [
+        ("/api/items/", json!({})),
+        ("/api/items/7/", json!({"item_id": 7})),
+        ("/projects/group%2Fproject/issues", json!({})),
+        ("/npm/a%3Fb%23c/100%25", json!({})),
+        (
+            "/projects/group%2Fproject/12",
+            json!({"group_project_id": 12}),
+        ),
+        ("/", json!({})),
+    ] {
+        let (prepared, _) = sent(&get(path, json!({})), given);
+        assert_eq!(prepared.url, format!("{SITE}{path}"));
+    }
+    let (spec, _) = compile("shop", &[get("/api/items/7/", json!({}))], &clues());
+    assert_eq!(spec.endpoints["get_item"].path, "/api/items/{item_id}/");
+}
+
+#[test]
+fn a_param_sent_several_times_is_a_list() {
+    let exchanges = [
+        get("/api/items?tag=a&tag=2&sort=up", json!({})),
+        get("/api/items?tag=c&sort=up", json!({})),
+    ];
+    let (spec, _) = compile("shop", &exchanges, &clues());
+    let items = &spec.endpoints["items"];
+    assert_eq!(items.params["tag"].kind, ApiType::Array);
+    let url = |given: Value| {
+        let filled = values(items, &args(given)).unwrap();
+        prepare(&spec, items, &filled, &[]).unwrap().url
+    };
+    let all = format!("{SITE}/api/items?sort=up&tag=a&tag=2");
+    assert_eq!(url(json!({})), all);
+    let one = format!("{SITE}/api/items?sort=up&tag=x");
+    assert_eq!(url(json!({"tag": ["x"]})), one);
+
+    let form = post(
+        "/save",
+        &[("content-type", "application/x-www-form-urlencoded")],
+        "color=red&color=blue&name=x",
+        json!({}),
+    );
+    let (prepared, _) = sent(&form, json!({}));
+    let body = "color=red&color=blue&name=x";
+    assert_eq!(prepared.body.as_deref(), Some(body));
+}
+
+#[test]
+fn an_id_in_the_path_and_in_the_body_are_two_params() {
+    let json_type = [("content-type", "application/json")];
+    let update = post(
+        "/api/orders/7",
+        &json_type,
+        r#"{"order_id":7,"note":"x"}"#,
+        json!({}),
+    );
+    let (prepared, _) = sent(&update, json!({"path_order_id": 8, "order_id": 9}));
+    assert_eq!(prepared.url, format!("{SITE}/api/orders/8"));
+    let body = r#"{"note":"x","order_id":9}"#;
+    assert_eq!(prepared.body.as_deref(), Some(body));
+
+    let twice = post("/api/save?draft=1", &json_type, r#"{"draft":2}"#, json!({}));
+    let (prepared, warnings) = sent(&twice, json!({}));
+    assert_eq!(prepared.url, format!("{SITE}/api/save?draft=1"));
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+}
+
+#[test]
+fn a_field_that_was_null_once_keeps_its_type() {
+    let json_type = [("content-type", "application/json")];
+    let save = |body| post("/api/save", &json_type, body, json!({}));
+    let exchanges = [save(r#"{"parent":null}"#), save(r#"{"parent":5}"#)];
+    let (spec, _) = compile("shop", &exchanges, &clues());
+    let parent = &spec.endpoints["post_save"].params["parent"];
+    assert_eq!(parent.kind, ApiType::Integer);
+}
+
+#[test]
+fn an_echoed_page_size_or_total_is_not_a_cursor() {
+    let page = |n: u64| {
+        get(
+            &format!("/api/items?page={n}&per_page=2&q=lamp"),
+            json!({"page": n, "per_page": 2, "q": "lamp", "total_pages": 3,
+                "facets": ["a", "b", "c"], "items": [n * 10, n * 10 + 1]}),
+        )
+    };
+    for captured in [vec![page(1), page(2), page(3)], vec![page(1)]] {
+        let (spec, _) = compile("shop", &captured, &clues());
+        let paging = spec.endpoints["items"].pagination.clone().unwrap();
+        assert_eq!(paging.kind, ApiPageKind::Page);
+        assert_eq!(paging.param, "page");
+        assert_eq!(paging.next.as_deref(), Some("/items"));
+    }
+    let (spec, _) = compile("shop", &[page(1)], &clues());
+    let items = &spec.endpoints["items"];
+    let filled = values(items, &args(json!({"q": "lamp"}))).unwrap();
+    let last = json!({"facets": ["a", "b", "c"], "items": []});
+    assert_eq!(next(items, &filled, &last), None);
 }

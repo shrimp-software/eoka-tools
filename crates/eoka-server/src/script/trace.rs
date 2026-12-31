@@ -8,6 +8,7 @@ use eoka_protocol::{
 use serde_json::{json, Value};
 
 use super::locator::Replayable;
+use crate::agent::LATE_OPTION_WAIT;
 
 #[derive(Debug, Clone)]
 pub struct Origin {
@@ -73,6 +74,14 @@ fn options_value(options: &ActionOptions) -> Value {
         map.retain(|key, field| !field.is_null() && defaults.get(key) != Some(field));
     }
     value
+}
+
+fn forget_ref_wait(options: &mut Value) {
+    if options["missing_target_ms"] == json!(LATE_OPTION_WAIT.as_millis() as u64) {
+        if let Some(options) = options.as_object_mut() {
+            options.remove("missing_target_ms");
+        }
+    }
 }
 
 pub fn typed_key(action: &Value) -> Option<&'static str> {
@@ -442,6 +451,9 @@ impl Recorder {
                 if let Some(target) = origin.and_then(|origin| origin.target.as_ref()) {
                     let replayable = serde_json::to_value(&target.locator).unwrap_or_default();
                     retarget(&mut options, &action["target"], &replayable);
+                    if action["kind"] == "select" {
+                        forget_ref_wait(&mut options);
+                    }
                     action["target"] = replayable;
                     reasons.extend(target.unstable.clone());
                     row.clone_from(&target.row);

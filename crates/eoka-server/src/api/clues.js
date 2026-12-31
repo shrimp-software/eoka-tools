@@ -1,7 +1,7 @@
 (() => {
   const pairs = (entries) => entries.filter(([name, value]) => name && typeof value === 'string' && value.length >= 8);
   const storage = (area) => {
-    try { return Object.entries(area); } catch { return []; }
+    try { return Array.from(area, (_, i) => area.key(i)).map((key) => [key, area.getItem(key)]); } catch { return []; }
   };
   return {
     metas: pairs([...document.querySelectorAll('meta[name], meta[property]')].map((m) => [m.getAttribute('name') || m.getAttribute('property'), m.content])),

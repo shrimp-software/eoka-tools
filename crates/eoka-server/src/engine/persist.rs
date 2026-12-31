@@ -68,12 +68,15 @@ pub async fn capture_state(page: &Page) -> eoka::Result<SavedState> {
         .map(SavedCookie::from)
         .collect();
 
-    const LOCAL_STORAGE: &str = "(() => { try { return Object.fromEntries(Object.entries(localStorage)) } catch(e) { return {} } })()";
-    const SESSION_STORAGE: &str = "(() => { try { return Object.fromEntries(Object.entries(sessionStorage)) } catch(e) { return {} } })()";
+    let entries = |storage| {
+        let entries = crate::saved_state::storage_entries_js(storage);
+        format!("(() => {{ try {{ return {entries} }} catch(e) {{ return {{}} }} }})()")
+    };
+    let local_storage: HashMap<String, String> =
+        page.eval(&entries("localStorage")).no_await().await?;
 
-    let local_storage: HashMap<String, String> = page.eval(LOCAL_STORAGE).no_await().await?;
-
-    let session_storage: HashMap<String, String> = page.eval(SESSION_STORAGE).no_await().await?;
+    let session_storage: HashMap<String, String> =
+        page.eval(&entries("sessionStorage")).no_await().await?;
 
     let url: String = page.eval("location.href").no_await().await?;
 

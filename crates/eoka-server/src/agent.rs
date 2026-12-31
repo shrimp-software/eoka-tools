@@ -1901,7 +1901,7 @@ mod replayable_tests {
     }
 }
 
-const LATE_OPTION_WAIT: Duration = Duration::from_secs(1);
+pub(crate) const LATE_OPTION_WAIT: Duration = Duration::from_secs(1);
 
 fn missing_target_wait(
     options: ActionOptions,

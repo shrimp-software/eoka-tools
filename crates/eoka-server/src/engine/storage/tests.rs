@@ -89,8 +89,11 @@ fn storage_seed_js_sets_saved_storage_before_navigation_scripts() {
     assert!(js.contains("location.origin !== \"https://www.recreation.gov\""));
     assert!(js.contains("localStorage.setItem(k,v)"));
     assert!(js.contains("sessionStorage.setItem(k,v)"));
-    assert!(js.contains("\"auth\":\"ok\""));
-    assert!(js.contains("\"flow\":\"booking\""));
+    assert!(js.contains(r#"JSON.parse("{\"auth\":\"ok\"}")"#), "{js}");
+    assert!(
+        js.contains(r#"JSON.parse("{\"flow\":\"booking\"}")"#),
+        "{js}"
+    );
 }
 
 #[test]

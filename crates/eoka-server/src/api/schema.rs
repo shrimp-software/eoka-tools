@@ -80,28 +80,61 @@ fn scalar_type(values: &[&Value]) -> Option<&'static str> {
 }
 
 pub fn longest_list(value: &Value) -> Option<String> {
-    let mut best: Option<(usize, String)> = None;
-    visit(value, String::new(), 0, &mut best);
-    best.map(|(_, pointer)| pointer)
+    longest(lists(value).into_iter())
 }
 
-fn visit(value: &Value, at: String, depth: usize, best: &mut Option<(usize, String)>) {
+pub fn paged_list(answers: &[&Value], sizes: &[usize]) -> Option<String> {
+    let found = answers
+        .iter()
+        .map(|answer| lists(answer))
+        .find(|found| !found.is_empty())?;
+    let changes = |pointer: &str| {
+        let mut seen = answers.iter().filter_map(|answer| answer.pointer(pointer));
+        let first = seen.next();
+        seen.any(|list| Some(list) != first)
+    };
+    let changing: Vec<List> = found
+        .iter()
+        .filter(|(_, pointer)| changes(pointer))
+        .cloned()
+        .collect();
+    let candidates = if changing.is_empty() { found } else { changing };
+    longest(
+        candidates
+            .iter()
+            .filter(|(length, _)| *length > 0 && sizes.contains(length))
+            .cloned(),
+    )
+    .or_else(|| longest(candidates.into_iter()))
+}
+
+type List = (usize, String);
+
+fn longest(lists: impl Iterator<Item = List>) -> Option<String> {
+    lists
+        .reduce(|best, list| if list.0 > best.0 { list } else { best })
+        .map(|(_, pointer)| pointer)
+}
+
+fn lists(value: &Value) -> Vec<List> {
+    let mut found = Vec::new();
+    visit(value, String::new(), 0, &mut found);
+    found
+}
+
+fn visit(value: &Value, at: String, depth: usize, found: &mut Vec<List>) {
     if depth > 3 {
         return;
     }
     match value {
-        Value::Array(items) => {
-            if best.as_ref().is_none_or(|(len, _)| items.len() > *len) {
-                *best = Some((items.len(), at));
-            }
-        }
+        Value::Array(items) => found.push((items.len(), at)),
         Value::Object(map) => {
             for (key, child) in map {
                 visit(
                     child,
                     format!("{at}/{}", key.replace('~', "~0").replace('/', "~1")),
                     depth + 1,
-                    best,
+                    found,
                 );
             }
         }
