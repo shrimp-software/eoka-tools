@@ -504,3 +504,31 @@ fn scroll_moves_the_box_that_holds_the_page_and_says_when_nothing_moved() {
     assert!(inner < 1.0);
     tabs.finish();
 }
+
+#[test]
+#[ignore = "requires Chrome"]
+fn reads_of_a_page_that_keeps_reloading_answer_from_one_document() {
+    let fixture = serve(|_| {
+        (
+            "text/html",
+            "<p id=p data-a=x>hi</p><script>setTimeout(()=>location.reload(),150)</script>".into(),
+        )
+    });
+    let mut tabs = Blocked::serving(fixture);
+    let page = tabs.page();
+    for _ in 0..60 {
+        for (method, params) in [
+            ("get_text", json!({"pageId":page,"selector":"#p"})),
+            (
+                "get_attribute",
+                json!({"pageId":page,"selector":"#p","name":"data-a"}),
+            ),
+        ] {
+            let (reply, _) = tabs.call(method, params);
+            let unparsed = reply["error"]["data"]["detail"]["code"] == "element_not_found";
+            let read = reply["result"] == "hi" || reply["result"]["value"] == "x";
+            assert!(read || unparsed, "{reply}");
+        }
+    }
+    tabs.finish();
+}
