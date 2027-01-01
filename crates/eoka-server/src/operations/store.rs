@@ -8,7 +8,10 @@ use sha2::Sha256;
 use std::{
     fs::{File, OpenOptions},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Mutex, MutexGuard,
+    },
 };
 
 const EXPIRE_AFTER_MS: u64 = 30 * 24 * 60 * 60 * 1000;
@@ -18,12 +21,21 @@ const EXPIRE_BATCH: usize = 1000;
 const EXPIRABLE: &str = "SELECT id,record FROM operations
      WHERE state IN ('finished','interrupted') AND finished < ? LIMIT ?";
 
+#[cfg(test)]
+type OnSync = Arc<dyn Fn(&Path) -> std::io::Result<()> + Send + Sync>;
+
 pub struct Store {
     pub(crate) connection: Mutex<Connection>,
     pub runtime: String,
     key: Vec<u8>,
     directory: PathBuf,
     last_recovery: Mutex<std::time::Instant>,
+    write_ahead_log: File,
+    committed: AtomicU64,
+    synced: Mutex<u64>,
+    log_lost_writes: AtomicBool,
+    #[cfg(test)]
+    on_sync: Mutex<Option<OnSync>>,
     _lock: File,
 }
 
@@ -151,6 +163,7 @@ impl Store {
         )?;
         #[cfg(unix)]
         File::open(path)?.sync_all()?;
+        let write_ahead_log = private_file(&path.join("operations.sqlite3-wal"))?;
         Ok(Arc::new(Self {
             connection: Mutex::new(connection),
             runtime,
@@ -158,6 +171,12 @@ impl Store {
             _lock: runtime_lock,
             directory: path.into(),
             last_recovery: Mutex::new(std::time::Instant::now()),
+            write_ahead_log,
+            committed: AtomicU64::new(0),
+            synced: Mutex::new(0),
+            log_lost_writes: AtomicBool::new(false),
+            #[cfg(test)]
+            on_sync: Mutex::new(None),
         }))
     }
 
@@ -166,12 +185,111 @@ impl Store {
         f: impl FnOnce(&mut Connection) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let store = self.clone();
+        tokio::task::spawn_blocking(move || f(&mut *store.connection()?)).await?
+    }
+
+    pub fn connection(&self) -> Result<MutexGuard<'_, Connection>> {
+        let connection = self.lock_connection()?;
+        if self.log_lost_writes.load(Ordering::Acquire) {
+            self.move_log_into_database(&connection)?;
+        }
+        Ok(connection)
+    }
+
+    fn lock_connection(&self) -> Result<MutexGuard<'_, Connection>> {
+        self.connection
+            .lock()
+            .map_err(|_| anyhow!("Operation store unavailable"))
+    }
+
+    fn commit_unsynced<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
+        self.without_sync(&mut *self.connection()?, f)
+    }
+
+    fn without_sync<T>(
+        &self,
+        connection: &mut Connection,
+        f: impl FnOnce(&mut Connection) -> Result<T>,
+    ) -> Result<T> {
+        let before = connection.total_changes();
+        connection.pragma_update(None, "synchronous", "NORMAL")?;
+        let result = f(connection);
+        if connection.total_changes() != before {
+            self.committed.fetch_add(1, Ordering::AcqRel);
+        }
+        connection.pragma_update(None, "synchronous", "FULL")?;
+        result
+    }
+
+    fn sync_before_answering(&self, record: &OperationRecord) -> Result<()> {
+        let committed = self.committed.load(Ordering::Acquire);
+        let mut synced = crate::sync::lock(&self.synced);
+        if record.runtime_id == self.runtime && *synced >= committed {
+            return Ok(());
+        }
+        let reached = self.committed.load(Ordering::Acquire);
+        if self.log_lost_writes.load(Ordering::Acquire) {
+            drop(self.connection()?);
+        } else if let Err(error) = self.sync_log() {
+            self.log_lost_writes.store(true, Ordering::Release);
+            drop(self.connection().with_context(|| error.to_string())?);
+        }
+        *synced = reached;
+        Ok(())
+    }
+
+    fn sync_log(&self) -> std::io::Result<()> {
+        #[cfg(test)]
+        self.observe_sync()?;
+        sync_file(&self.write_ahead_log)
+    }
+
+    #[cfg(test)]
+    fn observe_sync(&self) -> std::io::Result<()> {
+        let on_sync = crate::sync::lock(&self.on_sync).clone();
+        on_sync.map_or(Ok(()), |on_sync| on_sync(&self.directory))
+    }
+
+    fn move_log_into_database(&self, connection: &Connection) -> Result<()> {
+        #[cfg(test)]
+        self.observe_sync()?;
+        let checkpoint = || {
+            connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+                row.get::<_, bool>(0)
+            })
+        };
+        let busy = checkpoint().or_else(|_| checkpoint())?;
+        if busy {
+            return Err(anyhow!(
+                "Operation store is in use and cannot be repaired after a failed disk write"
+            ));
+        }
+        self.log_lost_writes.store(false, Ordering::Release);
+        Ok(())
+    }
+
+    fn withdraw(&self, record: &OperationRecord) -> Result<()> {
+        let mut connection = self.lock_connection()?;
+        self.without_sync(&mut connection, |connection| {
+            connection.execute("DELETE FROM operations WHERE id=?", [&record.id])?;
+            Ok(())
+        })
+    }
+
+    pub async fn read_records(
+        self: &Arc<Self>,
+        f: impl FnOnce(&Connection) -> Result<Vec<OperationRecord>> + Send + 'static,
+    ) -> Result<Vec<OperationRecord>> {
+        let store = self.clone();
         tokio::task::spawn_blocking(move || {
-            let mut connection = store
-                .connection
-                .lock()
-                .map_err(|_| anyhow!("Operation store unavailable"))?;
-            f(&mut connection)
+            let records = f(&*store.connection()?)?;
+            let elsewhere = records
+                .iter()
+                .find(|record| record.runtime_id != store.runtime);
+            if let Some(record) = elsewhere.or(records.first()) {
+                store.sync_before_answering(record)?;
+            }
+            Ok(records)
         })
         .await?
     }
@@ -209,8 +327,12 @@ impl Store {
         canonical: Vec<u8>,
     ) -> Result<Option<OperationRecord>> {
         let digest = self.digest(&canonical)?;
-        self.run(move |connection| bound_operation(connection, &id, &digest))
-            .await
+        let records = self
+            .read_records(move |connection| {
+                Ok(Vec::from_iter(bound_operation(connection, &id, &digest)?))
+            })
+            .await?;
+        Ok(records.into_iter().next())
     }
 
     pub async fn admit(
@@ -219,18 +341,31 @@ impl Store {
         canonical: Vec<u8>,
     ) -> Result<(OperationRecord, bool)> {
         let digest = self.digest(&canonical)?;
-        self.run(move |connection| {
-            let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            if let Some(existing) = bound_operation(&tx, &record.id, &digest)? {
-                return Ok((existing, false));
+        let store = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let (record, created) = store.commit_unsynced(|connection| {
+                let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                if let Some(existing) = bound_operation(&tx, &record.id, &digest)? {
+                    return Ok((existing, false));
+                }
+                tx.execute(
+                    "INSERT INTO operations(id,digest,runtime,state,started,record) VALUES(?,?,?,'running',?,?)",
+                    params![record.id, digest, record.runtime_id, record.started_at_ms, serde_json::to_string(&record)?],
+                )?;
+                tx.commit()?;
+                Ok((record, true))
+            })?;
+            if let Err(error) = store.sync_before_answering(&record) {
+                if created {
+                    if let Err(kept) = store.withdraw(&record) {
+                        tracing::warn!(operation_id = %record.id, error = %kept, "Could not withdraw an operation that was not admitted");
+                    }
+                }
+                return Err(error);
             }
-            tx.execute(
-                "INSERT INTO operations(id,digest,runtime,state,started,record) VALUES(?,?,?,'running',?,?)",
-                params![record.id, digest, record.runtime_id, record.started_at_ms, serde_json::to_string(&record)?],
-            )?;
-            tx.commit()?;
-            Ok((record, true))
-        }).await
+            Ok((record, created))
+        })
+        .await?
     }
 
     pub async fn get(self: &Arc<Self>, id: String) -> Result<OperationRecord> {
@@ -240,16 +375,19 @@ impl Store {
     }
 
     pub async fn find(self: &Arc<Self>, id: String) -> Result<Option<OperationRecord>> {
-        self.run(move |connection| {
-            let json: Option<String> = connection
-                .query_row("SELECT record FROM operations WHERE id=?", [id], |r| {
-                    r.get(0)
-                })
-                .optional()?;
-            json.map(|json| serde_json::from_str(&json).map_err(Into::into))
-                .transpose()
-        })
-        .await
+        let records = self
+            .read_records(move |connection| {
+                let json: Option<String> = connection
+                    .query_row("SELECT record FROM operations WHERE id=?", [id], |r| {
+                        r.get(0)
+                    })
+                    .optional()?;
+                json.iter()
+                    .map(|json| Ok(serde_json::from_str(json)?))
+                    .collect()
+            })
+            .await?;
+        Ok(records.into_iter().next())
     }
 
     pub async fn update(
@@ -257,35 +395,55 @@ impl Store {
         id: String,
         f: impl FnOnce(&mut OperationRecord) + Send + 'static,
     ) -> Result<OperationRecord> {
-        self.run(move |connection| {
-            let tx =
-                connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            let json: String =
-                tx.query_row("SELECT record FROM operations WHERE id=?", [&id], |r| {
-                    r.get(0)
-                })?;
-            let mut record: OperationRecord = serde_json::from_str(&json)?;
-            if matches!(record.state, OperationState::Running) {
-                f(&mut record);
-            }
-            let updated = serde_json::to_string(&record)?;
-            if updated == json {
-                return Ok(record);
-            }
-            let state = match record.state {
-                OperationState::Running => "running",
-                OperationState::Finished => "finished",
-                OperationState::Interrupted => "interrupted",
-                OperationState::Expired => "expired",
-            };
-            tx.execute(
-                "UPDATE operations SET state=?,finished=?,record=? WHERE id=?",
-                params![state, record.finished_at_ms, updated, id],
-            )?;
-            tx.commit()?;
+        let store = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let record = store.commit_unsynced(|connection| {
+                let tx = connection
+                    .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                let json: String =
+                    tx.query_row("SELECT record FROM operations WHERE id=?", [&id], |r| {
+                        r.get(0)
+                    })?;
+                let mut record: OperationRecord = serde_json::from_str(&json)?;
+                if matches!(record.state, OperationState::Running) {
+                    f(&mut record);
+                }
+                let updated = serde_json::to_string(&record)?;
+                if updated == json {
+                    return Ok(record);
+                }
+                let state = match record.state {
+                    OperationState::Running => "running",
+                    OperationState::Finished => "finished",
+                    OperationState::Interrupted => "interrupted",
+                    OperationState::Expired => "expired",
+                };
+                tx.execute(
+                    "UPDATE operations SET state=?,finished=?,record=? WHERE id=?",
+                    params![state, record.finished_at_ms, updated, id],
+                )?;
+                tx.commit()?;
+                Ok(record)
+            })?;
+            store.sync_before_answering(&record)?;
             Ok(record)
         })
-        .await
+        .await?
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn sync_file(log: &File) -> std::io::Result<()> {
+    log.sync_data()
+}
+
+#[cfg(target_os = "macos")]
+#[expect(unsafe_code, reason = "fsync on a descriptor the caller keeps open")]
+fn sync_file(log: &File) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    match unsafe { libc::fsync(log.as_raw_fd()) } {
+        0 => Ok(()),
+        _ => Err(std::io::Error::last_os_error()),
     }
 }
 

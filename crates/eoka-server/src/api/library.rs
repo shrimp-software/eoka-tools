@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 
 use eoka_protocol::{ApiList, ApiSpec};
 
-use crate::script::library::{keep_in, key, names_another_site, site, EXTENSION};
+use crate::script::library::{
+    keep_in, kept_name, key, names_another_site, names_in, site, EXTENSION,
+};
 
 pub fn directory() -> Result<PathBuf, String> {
     crate::operations::store::state_directory()
@@ -46,10 +48,7 @@ fn texts_in(
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let path = entry.path();
-            if path.extension()? != EXTENSION {
-                return None;
-            }
-            let name = path.file_stem()?.to_str()?.to_owned();
+            let name = kept_name(&path)?;
             wanted(&name).then_some((name, path))
         })
         .collect();
@@ -82,13 +81,12 @@ pub fn keep_spec(spec: &ApiSpec) -> Result<String, String> {
 }
 
 pub fn load(name: &str) -> Result<ApiSpec, String> {
-    let directory = directory()?;
-    load_from(&directory, name)?.ok_or_else(|| {
-        let kept: Vec<String> = list_in(&directory, None)
-            .apis
-            .into_iter()
-            .map(|api| api.name)
-            .collect();
+    load_named(&directory()?, name)
+}
+
+pub(super) fn load_named(directory: &Path, name: &str) -> Result<ApiSpec, String> {
+    load_from(directory, name)?.ok_or_else(|| {
+        let kept = names_in(directory);
         if kept.is_empty() {
             format!("No API named `{name}` is kept; none are. Compile one with api compile")
         } else {

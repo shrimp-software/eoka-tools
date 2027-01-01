@@ -1,4 +1,5 @@
 use serde_json::{json, Map, Value};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 const DEEPEST: usize = 6;
 
@@ -88,6 +89,15 @@ pub fn paged_list(answers: &[&Value], sizes: &[usize]) -> Option<String> {
         .iter()
         .map(|answer| lists(answer))
         .find(|found| !found.is_empty())?;
+    let holds_ids = |(_, pointer): &&List| {
+        answers
+            .iter()
+            .filter_map(|answer| answer.pointer(pointer)?.get(0)?.as_object())
+            .any(|item| {
+                item.keys()
+                    .any(|key| matches!(key.as_str(), "id" | "_id" | "uuid"))
+            })
+    };
     let changes = |pointer: &str| {
         let mut seen = answers.iter().filter_map(|answer| answer.pointer(pointer));
         let first = seen.next();
@@ -105,7 +115,24 @@ pub fn paged_list(answers: &[&Value], sizes: &[usize]) -> Option<String> {
             .filter(|(length, _)| *length > 0 && sizes.contains(length))
             .cloned(),
     )
+    .or_else(|| longest(candidates.iter().filter(|list| holds_ids(list)).cloned()))
     .or_else(|| longest(candidates.into_iter()))
+}
+
+pub fn rows(data: &Value) -> Option<u64> {
+    let lists = lists(data);
+    let found: Vec<&Value> = lists
+        .iter()
+        .filter_map(|(_, pointer)| data.pointer(pointer))
+        .collect();
+    found
+        .iter()
+        .any(|list| list.get(0).is_some_and(Value::is_object))
+        .then(|| {
+            let mut hasher = DefaultHasher::new();
+            found.hash(&mut hasher);
+            hasher.finish()
+        })
 }
 
 type List = (usize, String);

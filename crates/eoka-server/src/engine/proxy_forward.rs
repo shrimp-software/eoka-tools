@@ -109,6 +109,13 @@ fn socket_owner(table: &str, peer: SocketAddr, listener: SocketAddr) -> Option<u
     })
 }
 
+async fn connect_unbuffered(client: &TcpStream, upstream: &str) -> std::io::Result<TcpStream> {
+    client.set_nodelay(true)?;
+    let upstream = TcpStream::connect(upstream).await?;
+    upstream.set_nodelay(true)?;
+    Ok(upstream)
+}
+
 async fn handle_client(
     mut client: TcpStream,
     upstream_addr: String,
@@ -118,7 +125,7 @@ async fn handle_client(
         return Ok(());
     };
     let request = String::from_utf8_lossy(&request);
-    let mut upstream = TcpStream::connect(upstream_addr).await?;
+    let mut upstream = connect_unbuffered(&client, &upstream_addr).await?;
     let forwarded = add_proxy_auth(&request, &auth_header);
     upstream.write_all(forwarded.as_bytes()).await?;
     let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
@@ -221,6 +228,18 @@ mod tests {
         table += &proc_row("127.0.0.2:50000", "127.0.0.1:40000", 1000);
         table += &proc_row("127.0.0.1:50000", "127.0.0.1:40000", 524288);
         assert_eq!(socket_owner(&table, peer, listener), Some(524288));
+    }
+
+    #[tokio::test]
+    async fn small_messages_through_the_forwarder_are_sent_at_once() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let client = TcpStream::connect(address).await.unwrap();
+        let upstream = connect_unbuffered(&client, &address.to_string())
+            .await
+            .unwrap();
+        assert!(client.nodelay().unwrap());
+        assert!(upstream.nodelay().unwrap());
     }
 
     #[test]

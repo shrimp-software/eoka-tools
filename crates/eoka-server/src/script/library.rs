@@ -142,11 +142,7 @@ pub fn load_from(directory: &Path, name: &str) -> Result<String, String> {
     std::fs::read_to_string(directory.join(format!("{key}.{EXTENSION}"))).map_err(|error| {
         match error.kind() {
             std::io::ErrorKind::NotFound => {
-                let kept: Vec<String> = list_in(directory, None)
-                    .scripts
-                    .into_iter()
-                    .map(|script| script.name)
-                    .collect();
+                let kept = names_in(directory);
                 if kept.is_empty() {
                     format!("No script named `{key}` is kept; none are")
                 } else {
@@ -161,6 +157,21 @@ pub fn load_from(directory: &Path, name: &str) -> Result<String, String> {
     })
 }
 
+pub(crate) fn names_in(directory: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(directory)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter_map(|entry| kept_name(&entry.path()))
+        .collect();
+    names.sort();
+    names
+}
+
+pub(crate) fn kept_name(path: &Path) -> Option<String> {
+    (path.extension()? == EXTENSION).then(|| path.file_stem()?.to_str().map(str::to_owned))?
+}
+
 pub fn list_in(directory: &Path, url: Option<&str>) -> ScriptList {
     let wanted = url.map(site);
     let Ok(entries) = std::fs::read_dir(directory) else {
@@ -170,10 +181,7 @@ pub fn list_in(directory: &Path, url: Option<&str>) -> ScriptList {
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let path = entry.path();
-            if path.extension()? != EXTENSION {
-                return None;
-            }
-            let name = path.file_stem()?.to_str()?.to_owned();
+            let name = kept_name(&path)?;
             let yaml = std::fs::read_to_string(&path).ok()?;
             if wanted.as_ref().is_some_and(|wanted| {
                 names_another_site(&yaml, &["target", "url"], wanted.as_deref())

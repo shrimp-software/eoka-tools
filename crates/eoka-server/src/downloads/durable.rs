@@ -90,11 +90,7 @@ impl Journal {
             .await
     }
     pub fn intent(&self, hash: String, device: u64, inode: u64) -> Result<()> {
-        let mut connection = self
-            .store
-            .connection
-            .lock()
-            .map_err(|_| anyhow!("Store unavailable"))?;
+        let mut connection = self.store.connection()?;
         let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let mut evidence = read_evidence(&tx, &self.id)?;
         if !evidence.native_complete {
@@ -109,11 +105,7 @@ impl Journal {
         Ok(())
     }
     pub fn complete(&self) -> Result<()> {
-        let mut connection = self
-            .store
-            .connection
-            .lock()
-            .map_err(|_| anyhow!("Store unavailable"))?;
+        let mut connection = self.store.connection()?;
         complete(&mut connection, &self.id)
     }
 }

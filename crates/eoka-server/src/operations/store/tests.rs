@@ -154,6 +154,75 @@ async fn a_session_keeps_its_own_running_steps_after_its_lock_file_was_deleted()
 }
 
 #[tokio::test]
+async fn other_sessions_can_write_while_a_step_reaches_the_disk() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path().join("state")).await.unwrap();
+    *store.on_sync.lock().unwrap() = Some(Arc::new(|directory| {
+        let other = Connection::open(directory.join("operations.sqlite3")).unwrap();
+        other.busy_timeout(std::time::Duration::ZERO).unwrap();
+        other
+            .execute(
+                "INSERT INTO download_records(id,runtime,record) VALUES(hex(randomblob(8)),'other','{}')",
+                [],
+            )
+            .map_err(std::io::Error::other)?;
+        Ok(())
+    }));
+    let step = operation(&store.runtime, OperationState::Running, None);
+    let id = step.id.clone();
+    store.admit(step, b"click".to_vec()).await.unwrap();
+    store
+        .update(id, |record| record.dispatch_intent = true)
+        .await
+        .unwrap();
+    let written: u64 = store
+        .connection
+        .lock()
+        .unwrap()
+        .query_row("SELECT count(*) FROM download_records", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(written, 2);
+}
+
+#[tokio::test]
+async fn a_step_whose_record_did_not_reach_the_disk_is_not_dispatched() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path().join("state")).await.unwrap();
+    let step = operation(&store.runtime, OperationState::Running, None);
+    let id = step.id.clone();
+    store.admit(step, b"click".to_vec()).await.unwrap();
+    *store.on_sync.lock().unwrap() =
+        Some(Arc::new(|_| Err(std::io::ErrorKind::StorageFull.into())));
+    let intent = crate::operations::Intent {
+        store: store.clone(),
+        id,
+    };
+    let refused = eoka::DispatchObserver::before_dispatch(&intent, eoka::DispatchPhase::Input)
+        .await
+        .unwrap_err();
+    assert!(refused
+        .to_string()
+        .contains("Could not durably record dispatch intent"));
+}
+
+#[tokio::test]
+async fn downloads_still_reach_the_disk_before_their_commit_returns() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path().join("state")).await.unwrap();
+    let step = operation(&store.runtime, OperationState::Running, None);
+    store.admit(step, b"click".to_vec()).await.unwrap();
+    let full: u8 = store
+        .connection
+        .lock()
+        .unwrap()
+        .query_row("PRAGMA synchronous", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(full, 2);
+}
+
+#[tokio::test]
 async fn settled_downloads_cost_recovery_no_commits_and_no_lock_files() {
     let root = tempfile::tempdir().unwrap();
     let state = root.path().join("state");
@@ -373,4 +442,134 @@ async fn saving_an_unchanged_download_commits_nothing() {
     journal.save(record).await.unwrap();
     assert_eq!(commits(&state), before + 1);
     assert_eq!(journal.snapshot().await.unwrap().received_bytes, 9);
+}
+
+#[derive(Clone, Default)]
+struct Disk {
+    log: Arc<Mutex<Vec<u8>>>,
+    failing: Arc<AtomicBool>,
+}
+
+impl Disk {
+    fn under(store: &Store) -> Self {
+        let disk = Self::default();
+        let synced = disk.clone();
+        *store.on_sync.lock().unwrap() = Some(Arc::new(move |directory| {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            if synced.failing.load(Ordering::Acquire) {
+                return Err(std::io::ErrorKind::StorageFull.into());
+            }
+            let log = std::fs::read(directory.join("operations.sqlite3-wal"))?;
+            *synced.log.lock().unwrap() = log;
+            Ok(())
+        }));
+        disk
+    }
+
+    fn holds(&self, state: &Path, answer: &OperationRecord) -> bool {
+        let root = tempfile::tempdir().unwrap();
+        let database = root.path().join("operations.sqlite3");
+        std::fs::copy(state.join("operations.sqlite3"), &database).unwrap();
+        let log = self.log.lock().unwrap().clone();
+        std::fs::write(root.path().join("operations.sqlite3-wal"), log).unwrap();
+        let kept = Connection::open(database).and_then(|connection| {
+            connection.query_row(
+                "SELECT record FROM operations WHERE id=?",
+                [&answer.id],
+                |row| row.get::<_, String>(0),
+            )
+        });
+        kept.is_ok_and(|json| {
+            let kept: OperationRecord = serde_json::from_str(&json).unwrap();
+            matches!(answer.state, OperationState::Running)
+                || matches!(kept.state, OperationState::Finished)
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_answer_leaves_before_its_record_is_on_the_disk() {
+    let root = tempfile::tempdir().unwrap();
+    let state = root.path().join("state");
+    let store = Store::open(state.clone()).await.unwrap();
+    let disk = Disk::under(&store);
+    let steps: Vec<OperationRecord> = (0..8)
+        .map(|_| operation(&store.runtime, OperationState::Running, None))
+        .collect();
+    let mut callers = tokio::task::JoinSet::new();
+    for caller in 0..4 {
+        let (store, disk) = (store.clone(), disk.clone());
+        let (state, steps) = (state.clone(), steps.clone());
+        callers.spawn(async move {
+            for (turn, step) in steps.into_iter().enumerate() {
+                let admitted = store.admit(step.clone(), b"click".to_vec()).await.unwrap();
+                assert!(disk.holds(&state, &admitted.0), "admit {turn}");
+                if caller == turn % 4 {
+                    let finished = store
+                        .update(step.id.clone(), |record| {
+                            record.state = OperationState::Finished;
+                        })
+                        .await
+                        .unwrap();
+                    assert!(disk.holds(&state, &finished), "update {turn}");
+                }
+                let read = store.get(step.id.clone()).await.unwrap();
+                assert!(disk.holds(&state, &read), "get {turn}");
+                let replayed = store.lookup(step.id, b"click".to_vec()).await.unwrap();
+                assert!(disk.holds(&state, &replayed.unwrap()), "replay {turn}");
+            }
+        });
+    }
+    while let Some(caller) = callers.join_next().await {
+        caller.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_record_another_session_left_unsynced_reaches_the_disk_before_it_is_answered() {
+    let root = tempfile::tempdir().unwrap();
+    let state = root.path().join("state");
+    let store = Store::open(state.clone()).await.unwrap();
+    let disk = Disk::under(&store);
+    let killed = operation(&dead_runtime(), OperationState::Finished, Some(timestamp()));
+    let other = Connection::open(state.join("operations.sqlite3")).unwrap();
+    other.pragma_update(None, "synchronous", "NORMAL").unwrap();
+    insert_operation(&other, &killed, "finished");
+    let read = store.get(killed.id).await.unwrap();
+    assert!(disk.holds(&state, &read));
+}
+
+#[tokio::test]
+async fn a_step_refused_by_a_failing_disk_can_be_sent_again() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path().join("state")).await.unwrap();
+    let disk = Disk::under(&store);
+    let step = operation(&store.runtime, OperationState::Running, None);
+    disk.failing.store(true, Ordering::Release);
+    let refused = store.admit(step.clone(), b"click".to_vec()).await;
+    assert!(refused.is_err());
+    disk.failing.store(false, Ordering::Release);
+    let (_, created) = store.admit(step, b"click".to_vec()).await.unwrap();
+    assert!(created);
+}
+
+#[tokio::test]
+async fn after_a_failed_sync_the_log_moves_into_the_database_before_anything_is_answered() {
+    let root = tempfile::tempdir().unwrap();
+    let state = root.path().join("state");
+    let store = Store::open(state.clone()).await.unwrap();
+    let disk = Disk::under(&store);
+    let step = operation(&store.runtime, OperationState::Running, None);
+    let id = step.id.clone();
+    store.admit(step, b"click".to_vec()).await.unwrap();
+    disk.failing.store(true, Ordering::Release);
+    let finish = |record: &mut OperationRecord| record.state = OperationState::Finished;
+    assert!(store.update(id.clone(), finish).await.is_err());
+    assert!(store.get(id.clone()).await.is_err());
+    assert!(store.connection().is_err());
+    disk.failing.store(false, Ordering::Release);
+    let read = store.get(id).await.unwrap();
+    assert!(matches!(read.state, OperationState::Finished));
+    let log = std::fs::metadata(state.join("operations.sqlite3-wal")).unwrap();
+    assert_eq!(log.len(), 0);
 }

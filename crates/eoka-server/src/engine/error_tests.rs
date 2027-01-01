@@ -112,7 +112,7 @@ fn an_unanswered_dialog_command_says_no_dialog_is_open() {
 #[test]
 fn a_missing_browser_or_tab_after_chrome_died_is_named_browser_lost() {
     for missing in [no_browser(), no_tab()] {
-        let explained = explain_lost_browser(missing);
+        let explained = reconnect::explain_lost_browser(missing, reconnect::launched_chrome_died());
         assert_eq!(explained.detail().code, "browser_lost");
         assert!(
             explained.message.contains("Chrome exited"),
@@ -122,7 +122,9 @@ fn a_missing_browser_or_tab_after_chrome_died_is_named_browser_lost() {
     }
     let unrelated = ServerError::invalid_params("quality must be between 0 and 100");
     assert_eq!(
-        explain_lost_browser(unrelated).detail().code,
+        reconnect::explain_lost_browser(unrelated, reconnect::launched_chrome_died())
+            .detail()
+            .code,
         "invalid_params"
     );
 }
@@ -134,7 +136,7 @@ fn a_command_cut_off_by_chrome_dying_keeps_its_cause_and_context() {
         "CDP transport is closed",
     ))
     .with_result(serde_json::json!({"operation_id": "op"}));
-    let lost = lost_mid_command(cut);
+    let lost = lost_mid_command(cut, reconnect::launched_chrome_died());
     let detail = lost.detail();
     assert_eq!(detail.code, "browser_lost");
     assert_eq!(lost.code, ErrorCode::Operation);
@@ -157,7 +159,9 @@ fn an_action_cut_off_by_chrome_dying_reports_browser_lost() {
         "error": {"code": "action_failed", "message": "Transport error: WebSocket connection lost"}
     }))
     .unwrap();
-    let Ok(Reply::Action(lost)) = lost_mid_answer(Ok(Reply::Action(record))) else {
+    let Ok(Reply::Action(lost)) =
+        lost_mid_answer(Ok(Reply::Action(record)), reconnect::launched_chrome_died())
+    else {
         panic!("an action reply stays an action reply");
     };
     let detail = lost.error.unwrap();
@@ -169,5 +173,8 @@ fn an_action_cut_off_by_chrome_dying_reports_browser_lost() {
         detail.message
     );
     let done = Reply::Data(serde_json::json!({"ok": true}));
-    assert!(matches!(lost_mid_answer(Ok(done)), Ok(Reply::Data(_))));
+    assert!(matches!(
+        lost_mid_answer(Ok(done), reconnect::launched_chrome_died()),
+        Ok(Reply::Data(_))
+    ));
 }

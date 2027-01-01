@@ -637,3 +637,76 @@ fn an_echoed_page_size_or_total_is_not_a_cursor() {
     let last = json!({"facets": ["a", "b", "c"], "items": []});
     assert_eq!(next(items, &filled, &last), None);
 }
+
+#[test]
+fn paging_follows_the_items_rather_than_a_longer_list_of_facets() {
+    let facets = json!([{"name": "red", "count": 3}, {"name": "blue", "count": 1}, {"name": "oak", "count": 2}]);
+    let listed = Exchange {
+        url: "https://shop.test/items?page=1".into(),
+        ..get(
+            "/",
+            json!({"facets": facets, "items": [{"id": 1}, {"id": 2}]}),
+        )
+    };
+    let (spec, _) = compile("shop", &[listed], &clues());
+    let items = &spec.endpoints["items"];
+    let filled = values(items, &Map::new()).unwrap_or_default();
+    let page = json!({"facets": facets, "items": [{"id": 3}]});
+    assert_eq!(next(items, &filled, &page), Some(args(json!({"page": 2}))));
+    let last = json!({"facets": facets, "items": []});
+    assert_eq!(next(items, &filled, &last), None);
+}
+
+#[test]
+fn paging_ends_when_a_page_repeats_the_one_before_whatever_list_it_follows() {
+    let listed = Exchange {
+        url: "https://shop.test/items?page=1".into(),
+        ..get(
+            "/",
+            json!({"brands": [{"name": "a"}, {"name": "b"}], "rows": [{"sku": 1}]}),
+        )
+    };
+    let (spec, _) = compile("shop", &[listed], &clues());
+    let items = &spec.endpoints["items"];
+    let walks = super::request::Walks::default();
+    let page = |number: u64| {
+        let rows = (number <= 3).then(|| json!({ "sku": number }));
+        let brands = json!([{"name": "a"}, {"name": "b"}]);
+        let data = json!({"brands": brands, "rows": Vec::from_iter(rows), "page": number});
+        let filled = values(items, &args(json!({ "page": number }))).unwrap();
+        walks.next("shop", items, &filled, &data)
+    };
+    for number in 1..=4 {
+        assert_eq!(page(number), Some(args(json!({"page": number + 1}))));
+    }
+    assert_eq!(page(4), Some(args(json!({"page": 5}))), "asked again");
+    assert_eq!(page(5), None);
+}
+
+#[test]
+fn a_cursor_that_names_its_own_page_ends_the_paging() {
+    let (spec, _) = compile("shop", &shop(), &clues());
+    let reviews = &spec.endpoints["product_reviews"];
+    let walks = super::request::Walks::default();
+    let after = |cursor: &str| {
+        let filled = args(json!({"product_id": 101, "cursor": "c6"}));
+        let filled = values(reviews, &filled).unwrap();
+        walks.next(
+            "shop",
+            reviews,
+            &filled,
+            &json!({"reviews": [], "next_cursor": cursor}),
+        )
+    };
+    assert!(after("c7").is_some());
+    assert_eq!(after("c6"), None);
+}
+
+#[test]
+fn a_misspelled_api_is_answered_without_reading_the_others() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("shop.yaml"), "name: [").unwrap();
+    std::fs::write(directory.path().join("notes.txt"), "").unwrap();
+    let missing = library::load_named(directory.path(), "shpo").unwrap_err();
+    assert!(missing.ends_with("kept APIs: shop"), "{missing}");
+}
