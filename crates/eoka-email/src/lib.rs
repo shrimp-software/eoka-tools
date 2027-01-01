@@ -424,10 +424,7 @@ impl ImapClient {
         }
         arm_socket(&self.socket, deadline).map_err(timeout_error)?;
         let result = op(self);
-        if let Err(Error::Imap(
-            imap::Error::Io(_) | imap::Error::ConnectionLost | imap::Error::Bye(_),
-        )) = result
-        {
+        if result.as_ref().is_err_and(connection_failed) {
             self.broken = true;
         }
         result.map_err(timeout_error)
@@ -677,7 +674,13 @@ fn connection_failed(error: &Error) -> bool {
     matches!(
         error,
         Error::Timeout
-            | Error::Imap(imap::Error::Io(_) | imap::Error::ConnectionLost | imap::Error::Bye(_))
+            | Error::Imap(
+                imap::Error::Io(_)
+                    | imap::Error::ConnectionLost
+                    | imap::Error::Bye(_)
+                    | imap::Error::TagMismatch(_)
+                    | imap::Error::Parse(_)
+            )
     )
 }
 
@@ -1529,6 +1532,7 @@ mod tests {
     enum Delivery {
         AnnouncedWhileIdle,
         AfterCutConnection,
+        AfterMixedUpAnswer,
         NeverAsEveryConnectionIsCut,
     }
 
@@ -1547,6 +1551,7 @@ mod tests {
                 let (cut, mut arrived) = match delivery {
                     Delivery::AnnouncedWhileIdle => (false, false),
                     Delivery::AfterCutConnection => (first, !first),
+                    Delivery::AfterMixedUpAnswer => (false, !first),
                     Delivery::NeverAsEveryConnectionIsCut => (true, false),
                 };
                 writer.write_all(b"* OK ready\r\n")?;
@@ -1558,6 +1563,10 @@ mod tests {
                         "* 4 EXISTS\r\n".to_string()
                     } else if command.starts_with("UID SEARCH") {
                         if cut {
+                            break;
+                        }
+                        if first && matches!(delivery, Delivery::AfterMixedUpAnswer) {
+                            writer.write_all(b"a0 OK an earlier answer\r\n")?;
                             break;
                         }
                         search_reply(arrived.then_some(5))
@@ -1592,6 +1601,16 @@ mod tests {
     #[test]
     fn a_wait_goes_on_after_its_connection_is_cut() {
         let (port, connections) = serve_one_late_mail(Delivery::AfterCutConnection);
+        let msg = fake_client(port)
+            .wait_for_message(&SearchCriteria::new(), &patient_wait())
+            .unwrap();
+        assert_eq!(msg.uid, 5);
+        assert_eq!(*connections.lock().unwrap(), 2);
+    }
+
+    #[test]
+    fn a_wait_goes_on_over_a_new_connection_after_an_answer_to_another_command() {
+        let (port, connections) = serve_one_late_mail(Delivery::AfterMixedUpAnswer);
         let msg = fake_client(port)
             .wait_for_message(&SearchCriteria::new(), &patient_wait())
             .unwrap();
