@@ -567,3 +567,32 @@ fn reads_of_a_page_that_keeps_reloading_answer_from_one_document() {
     }
     tabs.finish();
 }
+
+#[test]
+#[ignore = "requires Chrome"]
+fn a_wasm_pattern_that_nearly_matches_everywhere_is_found_before_the_page_counts_as_stuck() {
+    let mut tabs = Blocked::current();
+    let page = tabs.page();
+    tabs.ok(
+        "exec",
+        json!({"pageId":page,"code":"() => {
+            window.memory = new WebAssembly.Memory({initial: 256});
+            new Uint8Array(window.memory.buffer).set([7, 7, 7, 7], 100);
+            new Uint8Array(window.memory.buffer).set([1], (16 << 20) - 1);
+        }"}),
+    );
+    let mut find = |pattern: &str| {
+        let found = tabs.ok("wasm.find", json!({"pageId":page,"pattern":pattern}));
+        found.as_str().unwrap().to_owned()
+    };
+    assert_eq!(
+        find("0707"),
+        "Found 3 matches (searched 16777216 bytes):\n  0x00000064\n  0x00000065\n  0x00000066\n"
+    );
+    let nearly = format!("{}01", "00".repeat(16383));
+    assert_eq!(
+        find(&nearly),
+        "Found 1 matches (searched 16777216 bytes):\n  0x00ffc000\n"
+    );
+    tabs.finish();
+}
