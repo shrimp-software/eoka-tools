@@ -475,7 +475,7 @@ impl AppState {
 }
 
 const BROWSER_LOST: &str =
-    "Chrome exited or its connection dropped (it crashed or was killed), so this session's tabs are gone.";
+    "Chrome exited or its connection dropped (it crashed or was killed), so this session can no longer reach its tabs.";
 pub(crate) const BROWSER_LOST_HINT: &str =
     "Close this browser session and launch or connect a new one; retrying in this session cannot succeed.";
 
