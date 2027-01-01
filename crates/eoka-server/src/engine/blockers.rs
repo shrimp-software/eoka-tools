@@ -641,6 +641,15 @@ async fn chrome_answers(page: &Page) -> bool {
         .is_ok_and(|answer| answer.is_ok())
 }
 
+pub(crate) async fn chrome_silent(page: &Page) {
+    loop {
+        tokio::time::sleep(CHROME_ANSWER_LIMIT).await;
+        if !chrome_answers(page).await {
+            return;
+        }
+    }
+}
+
 async fn reverify(page: &Page) {
     let watcher = watcher(page);
     let session = page.session().session_id().as_str();

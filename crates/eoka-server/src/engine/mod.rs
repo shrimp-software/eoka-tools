@@ -199,7 +199,7 @@ impl Engine {
         Box::pin(async move {
             self.chrome = ConnectedChrome::of(&spec);
             self.spec = spec;
-            self.ensure_browser().await
+            self.ensure_browser_with(FirstTab::Needed).await
         })
     }
 
@@ -324,6 +324,9 @@ impl Engine {
     }
 
     async fn ensure_browser(&mut self) -> Result<(), ServerError> {
+        if self.state.is_none() && self.loss.is_some() && self.spec.is_live() {
+            return Err(no_browser());
+        }
         self.ensure_browser_with(FirstTab::Needed).await
     }
 

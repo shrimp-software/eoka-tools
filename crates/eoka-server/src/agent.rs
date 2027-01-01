@@ -287,6 +287,19 @@ async fn with_fallbacks(
     action: &eoka::Action,
     replayable: Option<script::Replayable>,
 ) -> Option<script::Replayable> {
+    let without = replayable.clone();
+    tokio::select! {
+        biased;
+        found = find_fallbacks(page, action, replayable) => found,
+        () = crate::engine::blockers::chrome_silent(page) => without,
+    }
+}
+
+async fn find_fallbacks(
+    page: &Page,
+    action: &eoka::Action,
+    replayable: Option<script::Replayable>,
+) -> Option<script::Replayable> {
     let mut replayable = replayable?;
     let element = serde_json::to_value(action).ok().and_then(|action| {
         serde_json::from_value::<LocatorSpec>(action.get("target")?.clone()).ok()
