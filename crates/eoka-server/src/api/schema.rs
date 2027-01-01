@@ -1,4 +1,5 @@
 use serde_json::{json, Map, Value};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 const DEEPEST: usize = 6;
 
@@ -116,6 +117,22 @@ pub fn paged_list(answers: &[&Value], sizes: &[usize]) -> Option<String> {
     )
     .or_else(|| longest(candidates.iter().filter(|list| holds_ids(list)).cloned()))
     .or_else(|| longest(candidates.into_iter()))
+}
+
+pub fn rows(data: &Value) -> Option<u64> {
+    let lists = lists(data);
+    let found: Vec<&Value> = lists
+        .iter()
+        .filter_map(|(_, pointer)| data.pointer(pointer))
+        .collect();
+    found
+        .iter()
+        .any(|list| list.get(0).is_some_and(Value::is_object))
+        .then(|| {
+            let mut hasher = DefaultHasher::new();
+            found.hash(&mut hasher);
+            hasher.finish()
+        })
 }
 
 type List = (usize, String);
