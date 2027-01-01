@@ -143,8 +143,14 @@ count. `AsyncImapClient` has the same `mark` and `wait_for_message_after`.
 greeting, login and mailbox selection; `connect_with_timeout` sets a different
 limit, which also bounds each later IMAP exchange. A wait never blocks past its
 `WaitOptions::timeout`: socket reads and writes are limited to the time left,
-and a stalled server yields `Error::Timeout`. After a timeout or I/O failure the
-client refuses further commands; connect again.
+and a stalled server yields `Error::Timeout`. A wait whose connection is cut or
+stalls connects again and goes on, and gives up after the fourth failure in a
+row; a refused login ends it at once. Outside a wait, a client refuses further
+commands after a timeout or I/O failure; connect again.
+
+Between two looks a wait listens for new mail if the server supports IMAP IDLE,
+so a message is read as soon as the server announces it. Other servers are asked
+every `poll_interval`.
 
 ## Notes
 
