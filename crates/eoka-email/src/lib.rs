@@ -195,7 +195,7 @@ pub struct ImapClient {
 impl Drop for ImapClient {
     fn drop(&mut self) {
         if !self.broken && arm_socket(&self.socket, Instant::now() + LOGOUT_TIMEOUT).is_ok() {
-            let _ = self.session.logout();
+            let _ = self.session.run_command("LOGOUT");
         }
         let _ = self.socket.shutdown(Shutdown::Both);
     }
@@ -1759,6 +1759,31 @@ mod tests {
         assert!(matches!(result, Err(Error::Timeout)), "{:?}", result.err());
         assert!(started.elapsed() < Duration::from_secs(5));
         drop(server.join());
+    }
+
+    #[test]
+    fn closing_says_goodbye_without_waiting_for_the_answer() {
+        use std::io::BufRead;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut writer, _) = listener.accept()?;
+            let mut commands = io::BufReader::new(writer.try_clone()?).lines();
+            writer.write_all(b"* OK ready\r\n")?;
+            while let Some(line) = commands.next().transpose()? {
+                if line.ends_with("LOGOUT") {
+                    return Ok(commands.next().is_none());
+                }
+                let (tag, _) = line.split_once(' ').unwrap();
+                writer.write_all(format!("{tag} OK done\r\n").as_bytes())?;
+            }
+            Ok::<_, io::Error>(false)
+        });
+        let client = fake_client(port);
+        let started = Instant::now();
+        drop(client);
+        assert!(started.elapsed() < LOGOUT_TIMEOUT);
+        assert!(server.join().unwrap().unwrap());
     }
 
     #[test]
