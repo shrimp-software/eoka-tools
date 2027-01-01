@@ -28,6 +28,8 @@ fn imap_config(a: &ImapConfigAction) -> ImapConfig {
     }
 }
 
+const PARSE_LIMIT: Duration = Duration::from_secs(5);
+
 const MAX_INCLUDE_DEPTH: usize = 10;
 
 #[derive(Clone)]
@@ -110,6 +112,25 @@ async fn execute_all(page: &Page, actions: &[Action], ctx: &ExecutionContext) ->
     Ok(())
 }
 
+fn reads_page(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::Execute(_)
+            | Action::AssertText(_)
+            | Action::IfTextExists(_)
+            | Action::IfSelectorExists(_)
+            | Action::TryClick(_)
+            | Action::TryClickAny(_)
+    )
+}
+
+pub async fn document_parsed(page: &Page) {
+    let _ = page
+        .wait_until(eoka::Expectation::DocumentReady)
+        .timeout(PARSE_LIMIT)
+        .await;
+}
+
 pub async fn execute_with_context(
     page: &Page,
     action: &Action,
@@ -117,6 +138,9 @@ pub async fn execute_with_context(
 ) -> Result<()> {
     let moved_to = ctx.moved_to.lock().await.clone();
     let page = moved_to.as_ref().unwrap_or(page);
+    if reads_page(action) {
+        document_parsed(page).await;
+    }
     match action {
         Action::Perform(_)
         | Action::Goto(_)

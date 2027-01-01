@@ -490,3 +490,82 @@ async fn a_repeated_step_with_an_operation_id_acts_on_every_turn() {
     assert_eq!(counts, (4, 4));
     runner.close().await.unwrap();
 }
+
+fn serve_list_in_two_parts(listener: std::net::TcpListener) {
+    use std::io::{Read, Write};
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            std::thread::spawn(move || {
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nconnection: close\r\n\r\n",
+                );
+                let second = request.starts_with(b"GET /second");
+                let (start, end) = if second {
+                    (
+                        "<!doctype html><h1>Second</h1><p>one</p>",
+                        "<p>two</p><button>More</button>",
+                    )
+                } else {
+                    ("<!doctype html><a href=/second>Next</a>", "")
+                };
+                let _ = stream.write_all(start.as_bytes());
+                let _ = stream.flush();
+                if second {
+                    std::thread::sleep(std::time::Duration::from_millis(700));
+                }
+                let _ = stream.write_all(end.as_bytes());
+            });
+        }
+    });
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; steps that read a page wait until all of it has arrived"]
+async fn steps_that_read_a_page_see_all_of_it() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let start = format!("http://{}/", listener.local_addr().unwrap());
+    serve_list_in_two_parts(listener);
+    let set = |name: &str| json!([{"execute": {"js": format!("window.{name} = true")}}]);
+    for (read, saw) in [
+        (
+            json!({"execute": {"js": "window.saw = document.querySelectorAll('p').length === 2"}}),
+            "window.saw === true",
+        ),
+        (
+            json!({"if_selector_exists": {"selector": "button", "then": set("saw")}}),
+            "window.saw === true",
+        ),
+        (
+            json!({"if_text_exists": {"text": "two", "then": set("saw")}}),
+            "window.saw === true",
+        ),
+        (json!({"assert_text": {"text": "two"}}), "true"),
+        (
+            json!({"try_click": {"selector": "button", "expect": {"kind": "focused", "target": {"query": {"kind": "css", "selector": "button"}}}}}),
+            "document.activeElement.localName === 'button'",
+        ),
+    ] {
+        let config = Config::parse(
+            &json!({
+                "name": "A page that arrives in two parts",
+                "browser": {"headless": true},
+                "target": {"url": start},
+                "actions": [
+                    {"click": {"selector": "a", "expect": {"kind": "visible", "target": {"query": {"kind": "css", "selector": "h1"}}}}},
+                    read
+                ]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let mut runner = Runner::new(&config.browser).await.unwrap();
+        let result = runner.run(&config).await.unwrap();
+        assert!(result.success, "{read}: {result:?}");
+        let saw: bool = runner.page().eval(saw).await.unwrap();
+        assert!(saw, "{read}");
+        runner.close().await.unwrap();
+    }
+}
