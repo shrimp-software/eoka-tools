@@ -202,18 +202,21 @@ fn har_query(url: &str) -> Vec<Value> {
 }
 
 fn har_post_data(entry: &NetworkEntry) -> Value {
-    match entry
-        .request_post_data
-        .as_ref()
-        .and_then(BodyCapture::to_text)
-    {
-        Some(text) => json!({
-            "mimeType": header_value(&entry.request_headers, "content-type")
-                .unwrap_or("application/octet-stream"),
-            "text": text,
-        }),
-        None => Value::Null,
+    let Some(body) = entry.request_post_data.as_ref() else {
+        return Value::Null;
+    };
+    let Some(text) = body.to_text() else {
+        return Value::Null;
+    };
+    let mut posted = json!({
+        "mimeType": header_value(&entry.request_headers, "content-type")
+            .unwrap_or("application/octet-stream"),
+        "text": text,
+    });
+    if body.base64_encoded {
+        posted["encoding"] = "base64".into();
     }
+    posted
 }
 
 fn har_content(entry: &NetworkEntry) -> Value {

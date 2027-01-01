@@ -7,7 +7,6 @@ use eoka_protocol::{
     NetworkBody, NetworkBodySummary, NetworkEntryDetail, NetworkLogEntry, NetworkRequestDetail,
     NetworkResponseDetail, NetworkStatus,
 };
-use serde::de::IgnoredAny;
 use serde::Deserialize;
 use serde_json::{Map, Number, Value};
 
@@ -76,6 +75,17 @@ impl BodyCapture {
                 bytes: Arc::new(data.as_bytes().to_vec()),
                 ..Self::default()
             },
+        }
+    }
+
+    fn binary(bytes: Vec<u8>, limit: usize) -> Self {
+        if bytes.len() > limit {
+            return Self::omitted("too large");
+        }
+        Self {
+            bytes: Arc::new(bytes),
+            base64_encoded: true,
+            ..Self::default()
         }
     }
 
@@ -303,15 +313,33 @@ struct Request {
     #[serde(default)]
     headers: Map<String, Value>,
     post_data: Option<String>,
-    post_data_entries: Option<IgnoredAny>,
+    post_data_entries: Option<Vec<PostDataEntry>>,
     #[serde(default)]
     has_post_data: bool,
 }
 
+#[derive(Deserialize, Default)]
+struct PostDataEntry {
+    bytes: Option<String>,
+}
+
 impl Request {
+    fn binary_body(&self) -> Option<Vec<u8>> {
+        let mut body = Vec::new();
+        for entry in self.post_data_entries.as_deref()? {
+            base64::engine::general_purpose::STANDARD
+                .decode_vec(entry.bytes.as_deref()?, &mut body)
+                .ok()?;
+        }
+        std::str::from_utf8(&body).is_err().then_some(body)
+    }
+
     fn captured_body(&self, limit: usize, enabled: bool) -> Option<BodyCapture> {
         match &self.post_data {
-            Some(data) => Some(BodyCapture::text(data, limit, enabled)),
+            Some(data) => Some(self.binary_body().filter(|_| enabled).map_or_else(
+                || BodyCapture::text(data, limit, enabled),
+                |bytes| BodyCapture::binary(bytes, limit),
+            )),
             None if self.has_post_data && self.post_data_entries.is_none() => {
                 Some(BodyCapture::omitted(if enabled {
                     "too large, or sent from a Blob or file"
