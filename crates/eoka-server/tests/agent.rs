@@ -1066,6 +1066,54 @@ async fn a_dialog_that_opens_during_the_look_after_a_step_ends_the_look() {
     browser.close().await.unwrap();
 }
 
+async fn polling_page(_: u16, path: String) -> (&'static str, String) {
+    if path == "/poll" {
+        std::future::pending::<()>().await;
+    }
+    if path == "/add" {
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+    }
+    (
+        "text/html",
+        "<p id=out>0</p><button onclick='show()'>Count</button><button onclick='fetch(`/add`).then(show)'>Add</button><script>let n=0;const show=()=>{document.querySelector('#out').textContent=`total ${++n}`};fetch('/poll')</script>".to_owned(),
+    )
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; agent tool regression"]
+async fn a_step_beside_a_long_poll_waits_only_for_its_own_request() {
+    const IN_VAIN: std::time::Duration = std::time::Duration::from_millis(1500);
+    let browser = browser().await;
+    let origin = format!("http://127.0.0.1:{}", serve(polling_page).await);
+    let page = browser.new_page(&origin).await.unwrap();
+    let (_directory, operations, agent) = session();
+    let view = agent
+        .observe(&browser, &page, AgentObserveArgs::default())
+        .await
+        .unwrap();
+    let mut quickest = IN_VAIN;
+    for (total, name) in ["Count", "Add", "Count", "Add", "Add", "Count"]
+        .into_iter()
+        .enumerate()
+    {
+        let click = explore(AgentAction::Click {
+            target: target_of(&view, name),
+            human: false,
+        });
+        let started = std::time::Instant::now();
+        let result = agent
+            .step(&browser, &browser, &page, &operations, click)
+            .await
+            .unwrap();
+        quickest = quickest.min(started.elapsed());
+        eprintln!("{name} {:?}", started.elapsed());
+        let text = result.changes.unwrap().text.unwrap();
+        assert!(text.ends_with(&(total + 1).to_string()), "{text}");
+    }
+    assert!(quickest < IN_VAIN, "every step waited for the poll");
+    browser.close().await.unwrap();
+}
+
 async fn spare_locator_page(port: u16, path: String) -> (&'static str, String) {
     let body = match path.as_str() {
         "/frame" => {

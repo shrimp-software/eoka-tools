@@ -13,6 +13,7 @@ use tokio::time::{timeout_at, Instant};
 
 use crate::controls::{self, Control, Controls};
 use crate::engine::blockers::{self, Blocker, Remedies};
+use crate::newer::{quiet_or_newer, Newer, Waited};
 use crate::row::{self, Place};
 use crate::settle;
 use crate::target::LivePattern;
@@ -73,7 +74,7 @@ struct View {
     baseline: Option<AgentObservation>,
     role: Option<String>,
     name: Option<String>,
-    fetches_forever: bool,
+    newer: Option<std::sync::Arc<Newer>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -138,7 +139,6 @@ struct Look {
     capture: Controls,
     context: Option<page_context::Captured>,
     tabs: eoka::Result<Option<Vec<eoka::TabInfo>>>,
-    fetches_forever: bool,
 }
 
 async fn look(
@@ -169,7 +169,6 @@ async fn look(
         capture,
         context,
         tabs,
-        fetches_forever: false,
     })
 }
 
@@ -539,36 +538,26 @@ impl AgentSession {
             );
             match looked {
                 Err(error) if error.is::<NewDocument>() => {}
-                Ok(looked) if was_fetching && self.fetches_forever(page) => {
-                    return Ok(Look {
-                        fetches_forever: true,
-                        ..looked
-                    });
-                }
                 Ok(looked)
                     if quiet == Quiet::Unknown
                         && self.shows_the_route_before(page, &looked)
                         && (was_fetching || still_fetching(page).await) =>
                 {
-                    let budget = FIRST_LOOK_BUDGET.min(Duration::from_millis(args.timeout_ms / 2));
-                    let quieted = page
-                        .wait_until(eoka::Expectation::network_idle(AFTER_STEP_QUIET))
-                        .timeout(budget)
-                        .await;
+                    let budget = Duration::from_millis(args.timeout_ms / 2);
+                    if self.quieted(page, budget).await == Waited::NothingNew {
+                        return Ok(looked);
+                    }
                     match look(browser, page, |document| self.seen(page, document)).await {
                         Err(error) if error.is::<NewDocument>() => {}
-                        Ok(looked) => {
-                            return Ok(Look {
-                                fetches_forever: quieted.is_err()
-                                    && budget == FIRST_LOOK_BUDGET
-                                    && self.shows_the_route_before(page, &looked),
-                                ..looked
-                            });
-                        }
                         looked => return looked,
                     }
                 }
-                looked => return looked,
+                looked => {
+                    if !was_fetching {
+                        self.follow_newer(page, None);
+                    }
+                    return looked;
+                }
             }
         }
         let budget = FIRST_LOOK_BUDGET.min(Duration::from_millis(args.timeout_ms / 2));
@@ -590,10 +579,27 @@ impl AgentSession {
             })
     }
 
-    fn fetches_forever(&self, page: &Page) -> bool {
-        self.views()
+    fn follow_newer(&self, page: &Page, newer: Option<Newer>) {
+        if let Some(view) = self.views().get_mut(page.target_id().as_str()) {
+            view.newer = newer.map(std::sync::Arc::new);
+        }
+    }
+
+    async fn quieted(&self, page: &Page, budget: Duration) -> Waited {
+        let budget = budget.min(FIRST_LOOK_BUDGET);
+        let learn = budget == FIRST_LOOK_BUDGET;
+        let known = self
+            .views()
             .get(page.target_id().as_str())
-            .is_some_and(|view| view.fetches_forever)
+            .and_then(|view| view.newer.clone());
+        if let Some(newer) = known {
+            if let Some(waited) = newer.ended(AFTER_STEP_QUIET, budget, learn).await {
+                return waited;
+            }
+        }
+        let (waited, newer) = quiet_or_newer(page, AFTER_STEP_QUIET, budget, learn).await;
+        self.follow_newer(page, newer);
+        waited
     }
 
     fn seen(&self, page: &Page, document: &str) -> bool {
@@ -615,7 +621,6 @@ impl AgentSession {
             capture,
             context,
             tabs,
-            fetches_forever,
         } = self.settled_look(browser, page, args, quiet).await?;
         let shown = open_layers_first(
             shown(&capture.nodes, args),
@@ -639,7 +644,7 @@ impl AgentSession {
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
                 + 1
         );
-        let (ids, earlier, before) = {
+        let (ids, earlier, newer, before) = {
             let views = self.views();
             let previous = views
                 .get(page.target_id().as_str())
@@ -655,6 +660,7 @@ impl AgentSession {
                     earlier.extend(view.targets.clone());
                     earlier
                 }),
+                previous.and_then(|view| view.newer.clone()),
                 previous.and_then(|view| {
                     if view.role.is_none() && view.name.is_none() {
                         Some(view.observation.clone())
@@ -761,7 +767,7 @@ impl AgentSession {
                 },
                 role: args.role.clone(),
                 name: args.name.clone(),
-                fetches_forever,
+                newer,
             },
         );
         let observation = self
@@ -1563,10 +1569,7 @@ impl AgentSession {
             };
             if status != OperationStatus::NotDispatched && quiet == Quiet::AlreadyAwaited {
                 let budget = deadline.saturating_duration_since(Instant::now()) / 2;
-                let _ = page
-                    .wait_until(eoka::Expectation::network_idle(AFTER_STEP_QUIET))
-                    .timeout(budget.min(FIRST_LOOK_BUDGET))
-                    .await;
+                self.quieted(page, budget).await;
             }
             let (view, before) = self
                 .capture(Some(browser), page, &observe_args, quiet)

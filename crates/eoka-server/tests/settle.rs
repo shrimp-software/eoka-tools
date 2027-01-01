@@ -251,6 +251,13 @@ async fn a_request_that_never_ends_is_waited_for_once() {
         );
         assert_eq!(took >= BUDGET, route == 0, "route {route}: {took:?}");
     }
+    page.eval::<()>(TO_ITEM).discard().await.unwrap();
+    assert_eq!(look().await.0.headings, ["Arrived"], "beside the poll");
+    page.eval::<()>("history.pushState(0, '', '/'); document.body.innerHTML = '<h1>Shop</h1>'")
+        .discard()
+        .await
+        .unwrap();
+    look().await;
     page.eval::<()>("poll.abort()").discard().await.unwrap();
     page.wait_until(eoka::Expectation::network_idle(Duration::ZERO))
         .await
