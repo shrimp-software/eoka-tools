@@ -734,3 +734,45 @@ fn listing_sessions_waits_once_for_all_suspended_daemons() {
     }
     assert!(elapsed < ONE_SILENT_DAEMON * 3, "{elapsed:?}");
 }
+
+#[cfg(target_os = "linux")]
+fn only_process(arguments: &[&str]) -> String {
+    let found = std::process::Command::new("pgrep")
+        .args(arguments)
+        .output()
+        .unwrap();
+    let found = String::from_utf8(found.stdout).unwrap();
+    let mut lines = found.lines();
+    let pid = lines.next().unwrap_or_default().to_owned();
+    assert!(!pid.is_empty(), "pgrep {arguments:?} found nothing");
+    assert_eq!(lines.next(), None, "pgrep {arguments:?} found more");
+    pid
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires Chrome; a session whose Chrome hangs still closes"]
+fn a_session_closes_although_its_chrome_does_not_answer() {
+    let site = Site::start(route);
+    let starter = session("stuck-chrome");
+    starter.run(&["open", &site.url("/")]);
+    let session =
+        session("stuck-closed").env(eoka_protocol::env::STATE_DIR, starter.state_dir().display());
+    session.run(&["open", &site.url("/")]);
+    let host = only_process(&[
+        "-f",
+        "--",
+        &format!("--chrome-host {}", starter.state_dir().display()),
+    ]);
+    let chrome = only_process(&["-P", &host]);
+    assert!(signal(&chrome, "-STOP"));
+    let (output, response, _) = session.output(&["close"]);
+    let next = Instant::now();
+    session.run(&["open", &site.url("/")]);
+    let next = next.elapsed();
+    assert!(signal(&chrome, "-KILL"), "Chrome did not stay stopped");
+    assert!(output.status.success(), "{response}");
+    assert!(next < Duration::from_secs(25), "{next:?}");
+    session.run(&["close"]);
+    assert!(!eoka_sdk::session::pid_path(&session.name).exists());
+}

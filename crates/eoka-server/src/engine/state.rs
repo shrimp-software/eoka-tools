@@ -10,6 +10,8 @@ type Result<T> = std::result::Result<T, ServerError>;
 use super::profile::{clone_profile_dir, ClonedProfile};
 use super::proxy_forward::ProxyForwarder;
 
+const CONTEXT_CLOSE_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 fn unknown_tab(tab_id: &str) -> ServerError {
     ServerError::coded(
         DetailCode::InvalidArgument,
@@ -576,12 +578,16 @@ impl BrowserState {
             }
         }
         if let Some(context) = context {
-            Arc::try_unwrap(context)
-                .map_err(|_| {
-                    ServerError::coded(DetailCode::Internal, "Browser context is still in use")
-                })?
-                .close()
-                .await?;
+            let context = Arc::try_unwrap(context).map_err(|_| {
+                ServerError::coded(DetailCode::Internal, "Browser context is still in use")
+            })?;
+            if let Ok(closed) = tokio::time::timeout(CONTEXT_CLOSE_LIMIT, context.close()).await {
+                closed?;
+            } else {
+                tracing::warn!(
+                    "Chrome did not answer in time; it closes this session's tabs once it does"
+                );
+            }
         }
         if !adopted {
             Arc::try_unwrap(browser)

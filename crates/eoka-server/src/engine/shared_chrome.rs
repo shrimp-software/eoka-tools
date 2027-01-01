@@ -244,29 +244,39 @@ pub fn run_host(directory: &Path) -> BoxFuture<'_, anyhow::Result<()>> {
         loop {
             tokio::time::sleep(IDLE_POLL).await;
             if !browser.is_connected() {
-                let _ = std::fs::remove_file(&endpoint_path);
+                withdraw_endpoint(&endpoint_path, &endpoint);
                 anyhow::bail!("Chrome exited");
             }
-            let lock = HostLock::acquire(directory).await?;
-            if browser
-                .execute(&GetBrowserContexts {})
-                .await?
-                .browser_context_ids
-                .is_empty()
-            {
-                let since = *idle_since.get_or_insert_with(Instant::now);
-                if since.elapsed() >= IDLE_EXIT {
-                    let _ = std::fs::remove_file(&endpoint_path);
-                    drop(lock);
-                    eprintln!("[eoka] shared Chrome idle, closing");
-                    browser.close().await?;
-                    return Ok(());
-                }
-            } else {
+            if is_used(&browser).await? {
                 idle_since = None;
+                continue;
             }
+            if idle_since.get_or_insert_with(Instant::now).elapsed() < IDLE_EXIT {
+                continue;
+            }
+            let lock = HostLock::acquire(directory).await?;
+            if tokio::time::timeout(CONNECT_TIMEOUT, is_used(&browser)).await?? {
+                idle_since = None;
+                continue;
+            }
+            withdraw_endpoint(&endpoint_path, &endpoint);
+            drop(lock);
+            eprintln!("[eoka] shared Chrome idle, closing");
+            browser.close().await?;
+            return Ok(());
         }
     })
+}
+
+async fn is_used(browser: &Browser) -> eoka::Result<bool> {
+    let contexts = browser.execute(&GetBrowserContexts {}).await?;
+    Ok(!contexts.browser_context_ids.is_empty())
+}
+
+fn withdraw_endpoint(path: &Path, own: &str) {
+    if std::fs::read_to_string(path).is_ok_and(|published| published == own) {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 #[derive(Serialize)]
@@ -296,6 +306,17 @@ mod tests {
             chrome_path: None,
             extra_args: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_host_withdraws_only_its_own_endpoint() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("endpoint");
+        std::fs::write(&path, "ws://newer").unwrap();
+        withdraw_endpoint(&path, "ws://older");
+        assert!(path.exists());
+        withdraw_endpoint(&path, "ws://newer");
+        assert!(!path.exists());
     }
 
     #[test]
