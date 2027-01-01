@@ -168,7 +168,17 @@ pub(super) async fn screenshot(
     args.validate()?;
     let options = args.options();
     publish_screenshot(args, async {
-        Ok(crate::capture::screenshot(page, &options).await?)
+        let picture = crate::capture::screenshot(page, &options).await?;
+        if picture.is_empty() {
+            let detail = eoka_protocol::ErrorDetail::new(
+                eoka_protocol::DetailCode::ScreenshotTooLarge,
+                "Chrome answered with an empty picture",
+            );
+            return Err(detail
+                .hint(eoka_protocol::sidecar::PICTURE_SIZE_HINT)
+                .into());
+        }
+        Ok(picture)
     })
     .await
 }

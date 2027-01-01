@@ -1068,6 +1068,45 @@ mod tests {
     }
 
     #[test]
+    fn a_binary_body_is_kept_byte_for_byte_and_not_replayed_as_text() {
+        let body = |entries: Value, garbled: &str| {
+            let mut store = NetworkStore::default();
+            store.start("s".into(), "t".into(), NetworkConfig::default());
+            let request = json!({"url": "https://a.test/api", "method": "POST", "hasPostData": true, "postData": garbled, "postDataEntries": entries});
+            store.apply(
+                "s",
+                "Network.requestWillBeSent",
+                &json!({"requestId": "r", "timestamp": 1.0, "request": request}),
+            );
+            let mut entry = store.entries[&1].clone();
+            entry.complete = true;
+            let replayed = replay_args(&entry, NetworkReplayArgs::default())
+                .ok()
+                .and_then(|fetch| fetch.body);
+            let har = build_har(std::slice::from_ref(&entry));
+            let posted = har["log"]["entries"][0]["request"]["postData"].clone();
+            (entry.request_post_data.unwrap(), replayed, posted)
+        };
+
+        let (binary, replayed, posted) = body(
+            json!([{"bytes": "AQI="}, {"bytes": "/wA="}]),
+            "\u{1}\u{2}\u{ff}\u{0}",
+        );
+        assert_eq!(*binary.bytes, [1, 2, 255, 0]);
+        assert_eq!(replayed, None);
+        assert_eq!(posted["text"], "AQL/AA==");
+        assert_eq!(posted["encoding"], "base64");
+
+        for entries in [json!([{"bytes": "w7w="}]), json!([{}]), Value::Null] {
+            let (text, replayed, posted) = body(entries, "ü");
+            assert!(!text.base64_encoded);
+            assert_eq!(replayed.as_deref(), Some("ü"));
+            assert_eq!(posted["text"], "ü");
+            assert_eq!(posted.get("encoding"), None);
+        }
+    }
+
+    #[test]
     fn a_response_known_to_be_over_the_limit_is_not_fetched() {
         for (last, fetched) in [(40, true), (41, false)] {
             let mut store = NetworkStore::default();

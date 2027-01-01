@@ -178,14 +178,20 @@ impl super::scope::PageScope {
                 const pattern = [{byte_array}];
                 const results = [];
                 const end = Math.min({end_expr}, buf.length);
-                for (let i = {start}; i <= end - pattern.length; i++) {{
-                    let match = true;
-                    for (let j = 0; j < pattern.length; j++) {{
-                        if (buf[i + j] !== pattern[j]) {{ match = false; break; }}
-                    }}
-                    if (match) {{
-                        results.push(i);
+                const resume = [0];
+                for (let i = 1, k = 0; i < pattern.length; i++) {{
+                    while (k > 0 && pattern[i] !== pattern[k]) k = resume[k - 1];
+                    if (pattern[i] === pattern[k]) k++;
+                    resume.push(k);
+                }}
+                for (let i = {start}, matched = 0; i < end; i++) {{
+                    const byte = buf[i];
+                    while (matched > 0 && byte !== pattern[matched]) matched = resume[matched - 1];
+                    if (byte === pattern[matched]) matched++;
+                    if (matched === pattern.length) {{
+                        results.push(i - pattern.length + 1);
                         if (results.length >= {max}) break;
+                        matched = resume[matched - 1];
                     }}
                 }}
                 return JSON.stringify({{matches: results, searched: end - {start}}});

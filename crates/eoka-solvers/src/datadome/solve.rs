@@ -15,6 +15,7 @@ pub struct GapMatch {
 
 const EDGE_THRESHOLD: i32 = 60;
 const ALPHA_THRESHOLD: u8 = 40;
+const POINTS_PER_U32_SUM: usize = 32 * 1024;
 
 fn edge_map(img: &RgbaImage) -> Vec<u8> {
     let (w, h) = img.dimensions();
@@ -67,6 +68,12 @@ fn integral_squares(data: &[u8], w: u32, h: u32) -> Vec<f64> {
         }
     }
     sat
+}
+
+fn add_scaled(sums: &mut [u32], edges: &[u8], scale: u8) {
+    for (sum, &edge) in sums.iter_mut().zip(edges) {
+        *sum += u32::from(u16::from(edge) * u16::from(scale));
+    }
 }
 
 fn window_energy(sat: &[f64], stride: usize, x: u32, y: u32, w: u32, h: u32) -> f64 {
@@ -122,31 +129,42 @@ fn find_gap_until_cancelled(
     let piece_edges = edge_map(piece);
 
     let pw_us = pw as usize;
-    let sparse: Vec<(u32, u32, f64)> = piece_edges
+    let sparse: Vec<(usize, usize, u8)> = piece_edges
         .iter()
         .enumerate()
         .filter(|(_, &v)| v > 0)
-        .map(|(i, &v)| ((i % pw_us) as u32, (i / pw_us) as u32, f64::from(v)))
+        .map(|(i, &v)| (i % pw_us, i / pw_us, v))
         .collect();
     if sparse.len() < 8 {
         return None;
     }
 
-    let piece_energy: f64 = sparse.iter().map(|&(_, _, v)| v * v).sum();
+    let piece_energy: f64 = sparse
+        .iter()
+        .map(|&(_, _, v)| f64::from(v) * f64::from(v))
+        .sum();
     let sat = integral_squares(&bg_edges, bw, bh);
     let sat_stride = bw as usize + 1;
     let bw_us = bw as usize;
+    let positions = (bw - pw) as usize + 1;
 
     let mut best: Option<GapMatch> = None;
     for y in 0..=(bh - ph) {
-        for x in 0..=(bw - pw) {
+        let mut overlaps = vec![0f64; positions];
+        for points in sparse.chunks(POINTS_PER_U32_SUM) {
             if cancelled.load(Ordering::Relaxed) {
                 return None;
             }
-            let mut num = 0f64;
-            for &(px, py, v) in &sparse {
-                num += v * f64::from(bg_edges[(y + py) as usize * bw_us + (x + px) as usize]);
+            let mut sums = vec![0u32; positions];
+            for &(px, py, v) in points {
+                let start = (y as usize + py) * bw_us + px;
+                add_scaled(&mut sums, &bg_edges[start..start + positions], v);
             }
+            for (overlap, sum) in overlaps.iter_mut().zip(sums) {
+                *overlap += f64::from(sum);
+            }
+        }
+        for (x, num) in (0u32..).zip(overlaps) {
             if num <= 0.0 {
                 continue;
             }
@@ -291,6 +309,58 @@ mod tests {
         ] {
             assert_gap_found(gx, gy, seed);
         }
+    }
+
+    fn find_gap_point_by_point(background: &RgbaImage, piece: &RgbaImage) -> Option<GapMatch> {
+        let (bg, shape) = (edge_map(background), edge_map(piece));
+        let (bw, bh) = background.dimensions();
+        let (pw, ph) = piece.dimensions();
+        let sat = integral_squares(&bg, bw, bh);
+        let energy: f64 = shape.iter().map(|&v| f64::from(v).powi(2)).sum();
+        let mut best: Option<GapMatch> = None;
+        for y in 0..=(bh - ph) {
+            for x in 0..=(bw - pw) {
+                let overlap: f64 = (0..ph)
+                    .flat_map(|py| (0..pw).map(move |px| (px, py)))
+                    .map(|(px, py)| {
+                        f64::from(shape[(py * pw + px) as usize])
+                            * f64::from(bg[((y + py) * bw + x + px) as usize])
+                    })
+                    .sum();
+                let window = window_energy(&sat, bw as usize + 1, x, y, pw, ph);
+                let scale = (energy * window).sqrt();
+                let score = overlap / scale;
+                if overlap > 0.0 && scale > 0.0 && best.is_none_or(|b| score > b.score) {
+                    best = Some(GapMatch { x, y, score });
+                }
+            }
+        }
+        best
+    }
+
+    #[test]
+    fn matches_a_point_by_point_search_exactly() {
+        for seed in 1..12 {
+            let size = 12 + seed * 3;
+            let (bg, piece) = make_fixture(90 + seed * 5, 60 + seed, seed * 3, seed, size, seed);
+            let found = find_gap(&bg, &piece);
+            assert!(found.is_some());
+            assert_eq!(found, find_gap_point_by_point(&bg, &piece), "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn sums_more_edge_points_than_one_counter_holds() {
+        let stripes = |w, h| {
+            RgbaImage::from_fn(w, h, |x, _| {
+                let c = if x % 4 < 2 { 255 } else { 0 };
+                Rgba([c, c, c, 255])
+            })
+        };
+        let (bg, piece) = (stripes(404, 302), stripes(400, 300));
+        let found = find_gap(&bg, &piece);
+        assert!(found.is_some_and(|gap| gap.score > 0.99));
+        assert_eq!(found, find_gap_point_by_point(&bg, &piece));
     }
 
     #[test]
