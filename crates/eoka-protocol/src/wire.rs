@@ -80,6 +80,10 @@ pub fn hello_frame() -> Value {
     json!({"id": 1, "method": HELLO, "params": {"protocol": PROTOCOL_VERSION}})
 }
 
+pub fn hello_frame_for(chrome: &str) -> Value {
+    json!({"id": 1, "method": HELLO, "params": {"protocol": PROTOCOL_VERSION, "cdp": chrome}})
+}
+
 pub fn request_frame(cmd: &str, params: Value) -> Value {
     let method = crate::operation_by_cmd(cmd).map_or(cmd, |operation| operation.path);
     json!({"id": 2, "method": method, "params": params})

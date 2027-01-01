@@ -86,7 +86,7 @@ pub async fn run(
     let mut hello = handler.hello();
     hello.command_limit_ms = Some(command_limit_ms);
     let (accepted, mut incoming) = mpsc::channel(1);
-    let board = frontdoor::Board::new(session_name, hello, rest);
+    let board = frontdoor::Board::new(session_name, hello, handler.connected_chrome(), rest);
     board.load_tabs_together(handler.loads_tabs_together().await);
     let frontdoor = tokio::spawn(frontdoor::serve(
         listener,

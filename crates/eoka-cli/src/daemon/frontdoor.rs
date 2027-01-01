@@ -10,7 +10,7 @@ use eoka_protocol::wire;
 use eoka_sdk::ipc::{Listener, ServerStream};
 use eoka_server::downloads::DownloadManager;
 use eoka_server::engine::blockers::{self, Blocker, Remedies, Surface};
-use eoka_server::engine::{Apart, Engine, LoadedTab, TabLoad};
+use eoka_server::engine::{Apart, ConnectedChrome, Engine, LoadedTab, TabLoad};
 use eoka_server::operations::OperationManager;
 use eoka_server::rest::{Awake, Rest};
 use eoka_server::session_lanes::{tab_loads_at_once, Admission, Pass, Place, SessionLanes};
@@ -127,6 +127,7 @@ struct Running {
 pub(super) struct Board {
     session: String,
     hello: eoka_protocol::SessionHello,
+    chrome: ConnectedChrome,
     queue_wait: Duration,
     turns: Arc<Semaphore>,
     loads_tabs_together: AtomicBool,
@@ -170,10 +171,16 @@ fn queue_wait() -> Duration {
 }
 
 impl Board {
-    pub fn new(session: &str, hello: eoka_protocol::SessionHello, rest: Rest) -> Arc<Self> {
+    pub fn new(
+        session: &str,
+        hello: eoka_protocol::SessionHello,
+        chrome: ConnectedChrome,
+        rest: Rest,
+    ) -> Arc<Self> {
         Arc::new(Self {
             session: session.to_owned(),
             hello,
+            chrome,
             queue_wait: queue_wait(),
             turns: Arc::new(Semaphore::new(tab_loads_at_once())),
             loads_tabs_together: AtomicBool::new(false),
@@ -265,7 +272,15 @@ impl Board {
     async fn hello(&self) -> Value {
         let mut hello = self.hello.clone();
         hello.activity = Some(self.activity().await);
-        serde_json::to_value(hello).unwrap_or_default()
+        if let Some(spec) = self.chrome.spec() {
+            hello.configuration_fingerprint = spec.configuration_fingerprint();
+            hello.setting_fingerprints = spec.setting_fingerprints();
+        }
+        let mut hello = serde_json::to_value(hello).unwrap_or_default();
+        if self.chrome.is_lost() {
+            hello["chromeLost"] = true.into();
+        }
+        hello
     }
 
     async fn busy_response(&self, command: &str, delayed: Option<&Admission>) -> Response {
@@ -405,6 +420,9 @@ async fn connection_task(
     if hello.method != wire::HELLO || !hello.protocol_matches() {
         reply(&mut writer, mismatch()).await;
         return;
+    }
+    if let Some(ws_url) = hello.params["cdp"].as_str() {
+        board.chrome.move_to(ws_url);
     }
     reply(&mut writer, Response::ok(board.hello().await)).await;
     let Some(incoming) = admitted_frame(&mut reader, &mut writer).await else {
@@ -772,7 +790,12 @@ mod tests {
 
     fn board() -> Arc<Board> {
         let engine = eoka_server::engine::Engine::new("work", eoka_protocol::LaunchSpec::Reuse);
-        Board::new("work", engine.hello(), Rest::default())
+        Board::new(
+            "work",
+            engine.hello(),
+            engine.connected_chrome(),
+            Rest::default(),
+        )
     }
 
     #[tokio::test]

@@ -26,6 +26,9 @@ pub(crate) async fn resolve_launch_spec(cli: &Cli) -> Result<LaunchSpec, String>
         return Ok(LaunchSpec::Connect { ws_url });
     }
     if let Some(spec) = &cli.cdp {
+        if !cli.daemon && needs_no_chrome(cli.command.as_ref()) {
+            return Ok(LaunchSpec::Reuse);
+        }
         if let Some(connected) = take_remembered(cli, spec).await {
             return Ok(connected);
         }
@@ -98,6 +101,9 @@ async fn take_remembered(cli: &Cli, port: &str) -> Option<LaunchSpec> {
 }
 
 fn remembered(known: &str, port: &str, status: &Value) -> Option<LaunchSpec> {
+    if status["chromeLost"] == true {
+        return None;
+    }
     let ws_url = known.strip_prefix(port)?.strip_prefix('\n')?.to_owned();
     let running = serde_json::from_value(status["settingFingerprints"].clone()).ok()?;
     let connected = LaunchSpec::Connect { ws_url };
@@ -129,6 +135,13 @@ fn uses_a_browser(command: Option<&Command>) -> bool {
                     action: ApiAction::List(_) | ApiAction::Export(_)
                 }
         )
+    )
+}
+
+fn needs_no_chrome(command: Option<&Command>) -> bool {
+    matches!(
+        command,
+        Some(Command::Status | Command::Kill | Command::Close | Command::Sessions)
     )
 }
 
