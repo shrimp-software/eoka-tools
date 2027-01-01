@@ -454,3 +454,39 @@ else ok.onclick = async () => {
     assert_eq!(log, "Ava, Bob");
     runner.close().await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome; a named step inside repeat acts on every turn"]
+async fn a_repeated_step_with_an_operation_id_acts_on_every_turn() {
+    let html = "<button onclick=\"this.textContent=++window.hits\">0</button><button id='tried' onclick=\"this.textContent=++window.tries\">0</button><script>window.hits=0;window.tries=0</script>";
+    let click = |kind: &str, selector: &str| {
+        json!({kind: {
+            "selector": selector, "operation_id": uuid::Uuid::new_v4().to_string(),
+            "expect": {"kind": "focused", "target": {"query": {"kind": "css", "selector": selector}}}
+        }})
+    };
+    let mut tried = click("try_click", "#tried");
+    let any = tried["try_click"].as_object_mut().unwrap();
+    any.remove("selector");
+    any.insert("selectors".into(), json!(["#tried"]));
+    let tried = json!({"try_click_any": any});
+    let blur = json!({"execute": {"js": "document.activeElement.blur()"}});
+    let config = Config::parse(
+        &json!({
+            "name": "Named steps in a loop",
+            "browser": {"headless": true},
+            "target": {"url": format!("data:text/html,{html}")},
+            "actions": [{"repeat": {"times": 2, "actions": [
+                {"repeat": {"times": 2, "actions": [click("click", "button:first-of-type"), blur, tried, blur]}}
+            ]}}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut runner = Runner::new(&config.browser).await.unwrap();
+    let result = runner.run(&config).await.unwrap();
+    assert!(result.success, "{result:?}");
+    let counts: (u32, u32) = runner.page().eval("[hits, tries]").await.unwrap();
+    assert_eq!(counts, (4, 4));
+    runner.close().await.unwrap();
+}

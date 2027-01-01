@@ -115,6 +115,9 @@ one attempt are rejected. Use the operation ID to inspect an uncertain result.
 See [docs/operations.md](../../docs/operations.md) for the canonical `perform` request and
 recovery commands.
 
+Inside `repeat`, a step with an `operation_id` uses that ID on the first turn and
+an ID derived from it (UUIDv5, logged) on each later one, so it acts every time.
+
 Unknown keys are errors, at every level: the top level, `browser`, `params`,
 `success`, `on_failure`, each action and anything nested in it (`expect`,
 `imap`, `filter`, included flows). The error names the key, where it is and

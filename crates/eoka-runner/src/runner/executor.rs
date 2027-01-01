@@ -39,6 +39,7 @@ pub struct ExecutionContext {
     pub base_path: PathBuf,
     pub include_depth: usize,
     pub fast: bool,
+    pub turns: Vec<u32>,
 }
 
 impl ExecutionContext {
@@ -51,6 +52,7 @@ impl ExecutionContext {
             base_path: base_path.into(),
             include_depth: 0,
             fast: false,
+            turns: Vec::new(),
         }
     }
 
@@ -68,7 +70,27 @@ impl ExecutionContext {
             base_path: new_base.into(),
             include_depth: self.include_depth + 1,
             fast: self.fast,
+            turns: self.turns.clone(),
         })
+    }
+
+    fn turn(&self, turn: u32) -> Self {
+        let mut ctx = self.clone();
+        ctx.turns.push(turn);
+        ctx
+    }
+
+    pub fn operation_id(&self, named: &str) -> String {
+        if self.turns.iter().all(|turn| *turn == 0) {
+            return named.to_owned();
+        }
+        match uuid::Uuid::parse_str(named) {
+            Ok(id) => {
+                let turns = format!("repeat {:?}", self.turns);
+                uuid::Uuid::new_v5(&id, turns.as_bytes()).to_string()
+            }
+            Err(_) => named.to_owned(),
+        }
     }
 
     pub fn resolve_path(&self, path: &str) -> PathBuf {
@@ -110,7 +132,8 @@ pub async fn execute_with_context(
         | Action::PressKey(_)
         | Action::Hover(_)
         | Action::ScrollTo(_) => {
-            let (request, optional) = super::operations::prepare(action)?;
+            let (mut request, optional) = super::operations::prepare(action)?;
+            request.operation_id = ctx.operation_id(&request.operation_id);
             match action {
                 Action::Perform(perform) => {
                     let PerformAction {
@@ -263,7 +286,7 @@ pub async fn execute_with_context(
             debug!("repeat: {} times", a.times);
             for i in 0..a.times {
                 debug!("repeat iteration {}/{}", i + 1, a.times);
-                execute_all(page, &a.actions, ctx).await?;
+                execute_all(page, &a.actions, &ctx.turn(i)).await?;
             }
         }
         Action::Include(a) => {
