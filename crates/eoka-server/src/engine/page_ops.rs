@@ -194,13 +194,15 @@ fn remove_old_screenshots(directory: &std::path::Path, age: std::time::Duration)
             .file_name()
             .to_str()
             .is_some_and(|name| name.starts_with(SCREENSHOT_PREFIX));
-        let old = entry.metadata().is_ok_and(|metadata| {
-            metadata.is_file()
-                && metadata
-                    .modified()
-                    .is_ok_and(|modified| modified.elapsed().is_ok_and(|elapsed| elapsed > age))
-        });
-        if ours && old {
+        let old = || {
+            entry.metadata().is_ok_and(|metadata| {
+                metadata.is_file()
+                    && metadata
+                        .modified()
+                        .is_ok_and(|modified| modified.elapsed().is_ok_and(|elapsed| elapsed > age))
+            })
+        };
+        if ours && old() {
             let _ = std::fs::remove_file(entry.path());
         }
     }
