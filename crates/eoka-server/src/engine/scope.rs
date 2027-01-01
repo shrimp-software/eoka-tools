@@ -65,6 +65,7 @@ pub struct PageScope {
     tab: Option<Arc<Tab>>,
     browser: Option<Arc<eoka::Browser>>,
     context: Option<Arc<eoka::BrowserContext>>,
+    chrome: ConnectedChrome,
     caller: Caller,
     leaves_closed_tabs: bool,
     pub(super) agent: crate::agent::SharedAgentSession,
@@ -133,7 +134,7 @@ impl Apart {
         pass.turn().leave();
         let answer = network_wait(self.scope.guard(), self.recorder, args).await;
         if self.scope.browser_lost() {
-            return super::lost_mid_answer(answer);
+            return super::lost_mid_answer(answer, self.scope.loss());
         }
         answer
     }
@@ -215,6 +216,7 @@ impl Engine {
                 .state
                 .as_ref()
                 .and_then(super::state::BrowserState::context),
+            chrome: self.chrome.clone(),
             caller: Caller::Session,
             leaves_closed_tabs: self.leaves_closed_tabs(),
             agent: self.agent.clone(),
@@ -388,6 +390,7 @@ impl PageScope {
             tab: Some(tab),
             browser: Some(browser),
             context: None,
+            chrome: ConnectedChrome::default(),
             caller: Caller::Sidecar,
             leaves_closed_tabs: false,
             agent,
@@ -411,6 +414,16 @@ impl PageScope {
         self.tab
             .as_ref()
             .is_some_and(|tab| tab.page.session().transport().is_closed())
+    }
+
+    fn loss(&self) -> eoka_protocol::ErrorDetail {
+        if matches!(self.caller, Caller::Sidecar) {
+            crate::state::browser_lost()
+        } else if self.owns_page() {
+            reconnect::launched_chrome_died()
+        } else {
+            self.chrome.tell_loss()
+        }
     }
 
     fn owns_page(&self) -> bool {
@@ -456,7 +469,7 @@ impl PageScope {
             },
         };
         if self.browser_lost() {
-            return super::lost_mid_answer(answer);
+            return super::lost_mid_answer(answer, self.loss());
         }
         guard.diagnose(cmd, args, policy, answer).await
     }

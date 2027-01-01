@@ -20,6 +20,9 @@ pub enum ViewerMessage {
         #[serde(default)]
         note: Option<String>,
     },
+    Seen {
+        n: u64,
+    },
 }
 
 #[derive(Debug, Deserialize)]

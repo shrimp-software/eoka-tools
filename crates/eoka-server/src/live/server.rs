@@ -1,11 +1,12 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
@@ -14,6 +15,7 @@ use tokio_tungstenite::WebSocketStream;
 
 use super::input::{clean_note, paste_commands, ViewerMessage};
 use super::pipeline::{HandBack, ViewerInput};
+use super::window::FrameWindow;
 use super::{Frame, Shared};
 
 const VIEWER_PAGE: &str = include_str!("viewer.html");
@@ -22,6 +24,7 @@ const MAX_CONNECTIONS: usize = 32;
 pub const MAX_VIEWERS: u32 = 8;
 const HEAD_TIMEOUT: Duration = Duration::from_secs(5);
 pub const VIEWER_STALL_TIMEOUT: Duration = Duration::from_secs(30);
+pub const PICTURE_ARRIVAL_TIMEOUT: Duration = Duration::from_secs(90);
 const MAX_VIEWER_MESSAGE: usize = 64 * 1024;
 
 pub struct Head {
@@ -200,7 +203,8 @@ async fn upgrade(mut stream: TcpStream, head: &Head, shared: Arc<Shared>) {
     config.max_message_size = Some(MAX_VIEWER_MESSAGE);
     config.max_frame_size = Some(MAX_VIEWER_MESSAGE);
     let socket = WebSocketStream::from_raw_socket(stream, Role::Server, Some(config)).await;
-    viewer(socket, &shared, slot.id).await;
+    let window = (head.query("seen") == Some("1")).then(FrameWindow::new);
+    viewer(socket, &shared, slot.id, window).await;
     let _ = shared
         .commands
         .send(ViewerInput::Left { viewer: slot.id })
@@ -265,6 +269,7 @@ fn frame_message(frame: &Frame) -> Message {
             "data": frame.data,
             "w": frame.width,
             "h": frame.height,
+            "n": frame.number,
         })
         .to_string(),
     )
@@ -272,11 +277,12 @@ fn frame_message(frame: &Frame) -> Message {
 
 type ViewerSocket = WebSocketStream<TcpStream>;
 
-async fn viewer(socket: ViewerSocket, shared: &Arc<Shared>, id: u64) {
+async fn viewer(socket: ViewerSocket, shared: &Arc<Shared>, id: u64, window: Option<FrameWindow>) {
     let (sink, incoming) = socket.split();
+    let (seen, last_seen) = watch::channel(0);
     tokio::select! {
-        () = show(sink, shared) => {}
-        () = listen(incoming, shared, id) => {}
+        () = show(sink, shared, window, last_seen) => {}
+        () = listen(incoming, shared, id, &seen) => {}
     }
 }
 
@@ -287,7 +293,19 @@ async fn deliver(sink: &mut SplitSink<ViewerSocket, Message>, message: Message) 
     )
 }
 
-async fn show(mut sink: SplitSink<ViewerSocket, Message>, shared: &Shared) {
+async fn stalled(window: Option<&FrameWindow>) {
+    match window.and_then(FrameWindow::oldest_unseen) {
+        Some(sent) => tokio::time::sleep_until((sent + PICTURE_ARRIVAL_TIMEOUT).into()).await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn show(
+    mut sink: SplitSink<ViewerSocket, Message>,
+    shared: &Shared,
+    mut window: Option<FrameWindow>,
+    mut last_seen: watch::Receiver<u64>,
+) {
     let mut frames = shared.frames.subscribe();
     let mut status = shared.status.subscribe();
     let mut page = shared.page.subscribe();
@@ -298,11 +316,23 @@ async fn show(mut sink: SplitSink<ViewerSocket, Message>, shared: &Shared) {
         return;
     }
     loop {
+        let has_room = window.as_ref().is_none_or(FrameWindow::has_room);
         let delivered = tokio::select! {
-            _ = frames.changed() => {
+            () = stalled(window.as_ref()) => false,
+            Ok(()) = last_seen.changed() => {
+                let seen = *last_seen.borrow_and_update();
+                if let Some(window) = &mut window {
+                    window.seen(seen, Instant::now());
+                }
+                true
+            }
+            _ = frames.changed(), if has_room => {
                 let frame = frames.borrow_and_update().clone();
                 match frame {
                     Some(frame) => {
+                        if let Some(window) = &mut window {
+                            window.sending(frame.number, Instant::now());
+                        }
                         let delivered = deliver(&mut sink, frame_message(&frame)).await;
                         if delivered {
                             shared.last_taken.send_if_modified(|taken| {
@@ -325,18 +355,27 @@ async fn show(mut sink: SplitSink<ViewerSocket, Message>, shared: &Shared) {
     }
 }
 
-async fn listen(mut incoming: SplitStream<ViewerSocket>, shared: &Arc<Shared>, id: u64) {
+async fn listen(
+    mut incoming: SplitStream<ViewerSocket>,
+    shared: &Arc<Shared>,
+    id: u64,
+    seen: &watch::Sender<u64>,
+) {
     while let Some(Ok(message)) = incoming.next().await {
         if let Message::Text(text) = message {
-            handle(shared, id, text.as_str()).await;
+            handle(shared, id, text.as_str(), seen).await;
         }
     }
 }
 
-async fn handle(shared: &Arc<Shared>, viewer: u64, text: &str) {
+async fn handle(shared: &Arc<Shared>, viewer: u64, text: &str, seen: &watch::Sender<u64>) {
     let Ok(message) = serde_json::from_str::<ViewerMessage>(text) else {
         return;
     };
+    if let ViewerMessage::Seen { n } = message {
+        seen.send_replace(n);
+        return;
+    }
     if let ViewerMessage::Handback { note } = message {
         if let Some(hand_back) = HandBack::of_open_handoff(shared, clean_note(note)) {
             let _ = shared.commands.send(ViewerInput::HandBack(hand_back)).await;
@@ -359,7 +398,7 @@ async fn handle(shared: &Arc<Shared>, viewer: u64, text: &str) {
                 .map(|params| ("Input.dispatchKeyEvent", params))
                 .collect(),
         ),
-        ViewerMessage::Handback { .. } => None,
+        ViewerMessage::Handback { .. } | ViewerMessage::Seen { .. } => None,
     };
     if let Some(events) = events {
         let _ = shared

@@ -237,6 +237,7 @@ impl Runner {
                 Ok(url.contains(pattern))
             }
             Condition::TextContains(pattern) => {
+                executor::document_parsed(&self.page).await;
                 let text = self.page.text().await?;
                 Ok(text.contains(pattern))
             }

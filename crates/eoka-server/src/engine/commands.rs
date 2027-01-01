@@ -6,7 +6,7 @@ impl Engine {
     pub(super) async fn cmd_open(&mut self, args: &OpenArgs) -> Answer {
         let args = &self.resolve_open_url(args.clone()).await;
         let mut plan = scope::OpenPlan::new(args)?;
-        self.ensure_browser().await?;
+        self.ensure_browser_with(FirstTab::Needed).await?;
         plan.script_enabled = self.open_script(&plan.url);
         let active_recorder = self.network.clone();
         let tab = async {

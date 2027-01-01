@@ -220,22 +220,27 @@ impl Node {
     }
 }
 
-async fn described(page: &Page, world: &World<'_>, element: &LocatorSpec) -> Option<Described> {
-    if let LocatorQuery::BackendNode { id } = element.query {
-        return Node { frame: None, id }.describe(page).await;
-    }
+fn in_page(element: &LocatorSpec) -> bool {
     let searchable = matches!(
         element.query,
         LocatorQuery::Css { .. } | LocatorQuery::Placeholder { .. }
     );
-    if searchable && element.within.is_none() {
-        match world.search(&[&element.query], None).await?.pop()? {
-            Search::Described { element } => return Some(element),
-            Search::Missed => {}
-            Search::Rejected | Search::Confirmed => return None,
-        }
+    searchable && element.within.is_none()
+}
+
+async fn on_page(page: &Page, element: &LocatorSpec) -> Option<Described> {
+    if let LocatorQuery::BackendNode { id } = element.query {
+        return Node { frame: None, id }.describe(page).await;
     }
     Node::only_match(page, element).await?.describe(page).await
+}
+
+async fn described(page: &Page, world: &World<'_>, element: &LocatorSpec) -> Option<Described> {
+    match world.search(&[&element.query], None).await?.pop()? {
+        Search::Described { element } => Some(element),
+        Search::Missed => on_page(page, element).await,
+        Search::Rejected | Search::Confirmed => None,
+    }
 }
 
 pub async fn exact(page: &Page, element: &LocatorSpec, named: &LocatorSpec) -> Option<LocatorSpec> {
@@ -254,25 +259,50 @@ pub async fn exact(page: &Page, element: &LocatorSpec, named: &LocatorSpec) -> O
     (found.id == *id).then_some(exact)
 }
 
+pub struct Known<'a> {
+    world: World<'a>,
+    described: Described,
+    frame: Option<FrameId>,
+}
+
+pub async fn known<'a>(page: &'a Page, element: &LocatorSpec) -> Option<Known<'a>> {
+    let world = World::open(page, element.frame_id.as_ref());
+    let (world, described) = if in_page(element) {
+        let world = world.await?;
+        let described = described(page, &world, element).await?;
+        (world, described)
+    } else {
+        tokio::try_join!(async { world.await.ok_or(()) }, async {
+            on_page(page, element).await.ok_or(())
+        },)
+        .ok()?
+    };
+    Some(Known {
+        world,
+        described,
+        frame: element.frame_id.clone(),
+    })
+}
+
 pub async fn collect(
     page: &Page,
-    element: &LocatorSpec,
+    known: &Known<'_>,
     primary: &LocatorSpec,
     role: Option<(&str, &str)>,
 ) -> Vec<LocatorSpec> {
-    spares(page, element, primary, role)
-        .await
-        .unwrap_or_default()
+    spares(page, known, primary, role).await.unwrap_or_default()
 }
 
 async fn spares(
     page: &Page,
-    element: &LocatorSpec,
+    Known {
+        world,
+        described,
+        frame,
+    }: &Known<'_>,
     primary: &LocatorSpec,
     role: Option<(&str, &str)>,
 ) -> Option<Vec<LocatorSpec>> {
-    let world = World::open(page, element.frame_id.as_ref()).await?;
-    let described = described(page, &world, element).await?;
     let mut wanted: Vec<LocatorSpec> = Vec::new();
     let matching = match &primary.query {
         LocatorQuery::Role { matching, .. } => *matching,
@@ -281,7 +311,7 @@ async fn spares(
     let attribute = |name: &str| described.attribute(name);
     for query in candidates(&described.tag, attribute, role, matching) {
         let mut spec = LocatorSpec::new(query);
-        spec.frame_id.clone_from(&element.frame_id);
+        spec.frame_id.clone_from(frame);
         if spec.query != primary.query && !wanted.contains(&spec) {
             wanted.push(spec);
         }

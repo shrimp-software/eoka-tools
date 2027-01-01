@@ -199,3 +199,30 @@ async fn the_live_view_names_a_page_opened_right_after_another() {
     live.stop().await;
     browser.close().await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires Chrome; the viewer page says which pictures it has seen and keeps getting new ones"]
+async fn the_viewer_page_keeps_getting_pictures() {
+    let browser = Browser::launch().await.unwrap();
+    let page = browser.new_blank_page().await.unwrap();
+    let live = Live::default();
+    let view = live.start(&page, Some(false)).await.unwrap();
+    let person = Browser::launch().await.unwrap();
+    let viewer = person.new_page(&view.url).await.unwrap();
+
+    for color in ["rgb(200,0,0)", "rgb(0,200,0)", "rgb(0,0,200)"] {
+        page.eval(&format!("document.body.style.background='{color}'"))
+            .discard()
+            .await
+            .unwrap();
+        let shown = format!(
+            "(async()=>{{const wanted='{color}'.match(/\\d+/g).map(Number);const c=document.createElement('canvas');c.width=c.height=1;const g=c.getContext('2d');for(let i=0;i<100;i++){{const s=document.getElementById('screen');if(s.naturalWidth){{g.drawImage(s,0,0,1,1);const p=g.getImageData(0,0,1,1).data;if(wanted.every((w,i)=>Math.abs(w-p[i])<20))return true}}await new Promise(r=>setTimeout(r,50))}}return false}})()"
+        );
+        let pictured: bool = viewer.eval(&shown).await.unwrap();
+        assert!(pictured, "{color}");
+    }
+
+    live.stop().await;
+    person.close().await.unwrap();
+    browser.close().await.unwrap();
+}

@@ -97,18 +97,35 @@ pub(crate) async fn evaluate_in_world(
     world_name: &str,
     expression: &str,
 ) -> eoka::Result<serde_json::Value> {
-    let world: serde_json::Value = session
+    let world = open_world(session, frame_id, world_name).await?;
+    evaluate_in(session, &world, expression).await
+}
+
+pub(crate) async fn open_world(
+    session: &Session,
+    frame_id: &str,
+    world_name: &str,
+) -> eoka::Result<serde_json::Value> {
+    let mut world: serde_json::Value = session
         .send(
             "Page.createIsolatedWorld",
             &json!({"frameId": frame_id, "worldName": world_name}),
         )
         .await?;
+    Ok(world["executionContextId"].take())
+}
+
+pub(crate) async fn evaluate_in(
+    session: &Session,
+    world: &serde_json::Value,
+    expression: &str,
+) -> eoka::Result<serde_json::Value> {
     let reply: serde_json::Value = session
         .send(
             "Runtime.evaluate",
             &json!({
                 "expression": expression,
-                "contextId": world["executionContextId"],
+                "contextId": world,
                 "returnByValue": true,
             }),
         )

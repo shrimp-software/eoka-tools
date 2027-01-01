@@ -28,6 +28,8 @@ fn imap_config(a: &ImapConfigAction) -> ImapConfig {
     }
 }
 
+const PARSE_LIMIT: Duration = Duration::from_secs(5);
+
 const MAX_INCLUDE_DEPTH: usize = 10;
 
 #[derive(Clone)]
@@ -39,6 +41,7 @@ pub struct ExecutionContext {
     pub base_path: PathBuf,
     pub include_depth: usize,
     pub fast: bool,
+    pub turns: Vec<u32>,
 }
 
 impl ExecutionContext {
@@ -51,6 +54,7 @@ impl ExecutionContext {
             base_path: base_path.into(),
             include_depth: 0,
             fast: false,
+            turns: Vec::new(),
         }
     }
 
@@ -68,7 +72,27 @@ impl ExecutionContext {
             base_path: new_base.into(),
             include_depth: self.include_depth + 1,
             fast: self.fast,
+            turns: self.turns.clone(),
         })
+    }
+
+    fn turn(&self, turn: u32) -> Self {
+        let mut ctx = self.clone();
+        ctx.turns.push(turn);
+        ctx
+    }
+
+    pub fn operation_id(&self, named: &str) -> String {
+        if self.turns.iter().all(|turn| *turn == 0) {
+            return named.to_owned();
+        }
+        match uuid::Uuid::parse_str(named) {
+            Ok(id) => {
+                let turns = format!("repeat {:?}", self.turns);
+                uuid::Uuid::new_v5(&id, turns.as_bytes()).to_string()
+            }
+            Err(_) => named.to_owned(),
+        }
     }
 
     pub fn resolve_path(&self, path: &str) -> PathBuf {
@@ -88,6 +112,25 @@ async fn execute_all(page: &Page, actions: &[Action], ctx: &ExecutionContext) ->
     Ok(())
 }
 
+fn reads_page(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::Execute(_)
+            | Action::AssertText(_)
+            | Action::IfTextExists(_)
+            | Action::IfSelectorExists(_)
+            | Action::TryClick(_)
+            | Action::TryClickAny(_)
+    )
+}
+
+pub async fn document_parsed(page: &Page) {
+    let _ = page
+        .wait_until(eoka::Expectation::DocumentReady)
+        .timeout(PARSE_LIMIT)
+        .await;
+}
+
 pub async fn execute_with_context(
     page: &Page,
     action: &Action,
@@ -95,6 +138,9 @@ pub async fn execute_with_context(
 ) -> Result<()> {
     let moved_to = ctx.moved_to.lock().await.clone();
     let page = moved_to.as_ref().unwrap_or(page);
+    if reads_page(action) {
+        document_parsed(page).await;
+    }
     match action {
         Action::Perform(_)
         | Action::Goto(_)
@@ -110,7 +156,8 @@ pub async fn execute_with_context(
         | Action::PressKey(_)
         | Action::Hover(_)
         | Action::ScrollTo(_) => {
-            let (request, optional) = super::operations::prepare(action)?;
+            let (mut request, optional) = super::operations::prepare(action)?;
+            request.operation_id = ctx.operation_id(&request.operation_id);
             match action {
                 Action::Perform(perform) => {
                     let PerformAction {
@@ -263,7 +310,7 @@ pub async fn execute_with_context(
             debug!("repeat: {} times", a.times);
             for i in 0..a.times {
                 debug!("repeat iteration {}/{}", i + 1, a.times);
-                execute_all(page, &a.actions, ctx).await?;
+                execute_all(page, &a.actions, &ctx.turn(i)).await?;
             }
         }
         Action::Include(a) => {
