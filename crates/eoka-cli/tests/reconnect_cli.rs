@@ -137,6 +137,39 @@ async fn a_cut_link_is_named_once_and_the_next_command_goes_on_in_the_same_tab()
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires Chrome"]
+async fn a_click_on_a_silent_link_blames_the_link_and_keeps_near_its_limit() {
+    let (chrome, browser) = debuggable_browser(&[]).await;
+    let relay = Relay::to(chrome);
+    let site = Site::start(route);
+    let session = connected("silent-link", relay.port);
+    session.run(&["open", &site.url("/")]);
+
+    relay.hush(true);
+    let asked = Instant::now();
+    let error = refused(
+        &session,
+        &[
+            "click",
+            "text:Add",
+            "--expect",
+            r#"{"kind":"text","target":"css:#seen","value":"1"}"#,
+            "--action-timeout-ms",
+            "1000",
+        ],
+    );
+    let took = asked.elapsed();
+    relay.hush(false);
+    assert_eq!(error["code"], "page_unresponsive", "{error}");
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("Chrome itself does not answer"), "{error}");
+    assert!(took < Duration::from_secs(9), "{took:?}");
+    let seen = page_text(&session);
+    assert!(seen.contains("Seen 0"), "{seen}");
+    browser.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Chrome"]
 async fn a_link_that_keeps_breaking_does_not_lose_the_tab() {
     let (chrome, browser) = debuggable_browser(&[]).await;
     let relay = Relay::to(chrome);
