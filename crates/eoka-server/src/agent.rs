@@ -1569,7 +1569,10 @@ impl AgentSession {
             };
             if status != OperationStatus::NotDispatched && quiet == Quiet::AlreadyAwaited {
                 let budget = deadline.saturating_duration_since(Instant::now()) / 2;
-                self.quieted(page, budget).await;
+                let _ = page
+                    .wait_until(eoka::Expectation::network_idle(AFTER_STEP_QUIET))
+                    .timeout(budget.min(FIRST_LOOK_BUDGET))
+                    .await;
             }
             let (view, before) = self
                 .capture(Some(browser), page, &observe_args, quiet)
