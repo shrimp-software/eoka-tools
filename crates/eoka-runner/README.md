@@ -117,6 +117,8 @@ recovery commands.
 
 Inside `repeat`, a step with an `operation_id` uses that ID on the first turn and
 an ID derived from it (UUIDv5, logged) on each later one, so it acts every time.
+Running the file again does not repeat a step whose ID already ran: leave
+`operation_id` out of files that you run more than once.
 
 `execute`, `assert_text`, `if_text_exists`, `if_selector_exists`, `try_click`,
 `try_click_any` and the `text_contains` success condition look at the page once.
