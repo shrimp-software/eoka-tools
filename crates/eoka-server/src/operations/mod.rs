@@ -499,7 +499,7 @@ impl OperationManager {
         let before = args.before_ms.unwrap_or(i64::MAX as u64);
         self.store()
             .await?
-            .run(move |connection| {
+            .read_records(move |connection| {
                 let mut query = connection.prepare(
                     "SELECT record FROM operations WHERE started < ?
                      ORDER BY started DESC,id LIMIT ?",
