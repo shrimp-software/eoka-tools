@@ -73,7 +73,8 @@ impl ConnectedChrome {
     }
 
     pub(super) fn tell_loss(&self) -> ErrorDetail {
-        self.locked().loss_is_known = true;
+        let mut chrome = self.locked();
+        chrome.loss_is_known = chrome.loss_is_known || chrome.is_lost();
         connection_dropped()
     }
 
@@ -91,6 +92,10 @@ impl ConnectedChrome {
 pub(super) struct Loss {
     tab: Option<String>,
     refusal: Option<String>,
+}
+
+fn no_answer() -> String {
+    format!("no answer within {} s", RECONNECT_LIMIT.as_secs())
 }
 
 pub(super) fn launched_chrome_died() -> ErrorDetail {
@@ -151,15 +156,26 @@ impl Engine {
                 return;
             }
             Err(_) => {
-                loss.refusal = Some(format!("no answer within {} s", RECONNECT_LIMIT.as_secs()));
+                loss.refusal = Some(no_answer());
                 return;
             }
         };
-        loss.refusal = None;
         if let Some(tab) = loss.tab.take() {
             let attaching = state.attach_existing_tab(&tab);
-            let _ = tokio::time::timeout(RECONNECT_LIMIT, attaching).await;
+            let refusal = match tokio::time::timeout(RECONNECT_LIMIT, attaching).await {
+                Err(_) => Some(no_answer()),
+                Ok(Err(error)) if !state.is_connected() => Some(error.message),
+                Ok(_) => None,
+            };
+            if refusal.is_some() {
+                *loss = Loss {
+                    tab: Some(tab),
+                    refusal,
+                };
+                return;
+            }
         }
+        loss.refusal = None;
         self.chrome.joined(&state.browser);
         self.state = Some(state);
         if let Err(error) = self.sync_current_target_features().await {

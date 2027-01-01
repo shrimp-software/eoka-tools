@@ -137,6 +137,29 @@ async fn a_cut_link_is_named_once_and_the_next_command_goes_on_in_the_same_tab()
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires Chrome"]
+async fn a_link_that_keeps_breaking_does_not_lose_the_tab() {
+    let (chrome, browser) = debuggable_browser(&[]).await;
+    let relay = Relay::to(chrome);
+    let site = Site::start(route);
+    let session = connected("flapping-link", relay.port);
+    session.run(&["open", &site.url("/")]);
+    session.run(&["eval", "document.querySelector('button').click()"]);
+    relay.cut();
+    refused(&session, &["text"]);
+    for chunks in 0..24 {
+        relay.break_after(chunks);
+        session.output(&["text"]);
+        relay.cut();
+    }
+    relay.break_after(isize::MAX);
+    session.output(&["text"]);
+    let seen = page_text(&session);
+    assert!(seen.contains("Seen 1"), "{seen}");
+    browser.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Chrome"]
 async fn no_command_after_a_cut_link_goes_on_in_another_tab() {
     let (chrome, browser) = debuggable_browser(&[]).await;
     let relay = Relay::to(chrome);
