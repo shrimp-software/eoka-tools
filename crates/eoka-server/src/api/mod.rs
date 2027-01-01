@@ -6,7 +6,7 @@ mod schema;
 mod typescript;
 
 pub use compile::{compile, Clues, Exchange};
-pub use request::{endpoint, next, prepare, values, Prepared};
+pub use request::{endpoint, next, prepare, values, Prepared, Walks};
 
 use eoka_protocol::{ApiExportFormat, ApiSpec, ApiTokenSource};
 

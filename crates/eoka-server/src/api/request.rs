@@ -1,10 +1,13 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
 
 use eoka_protocol::{
     ApiBody, ApiEndpoint, ApiLocation, ApiPageKind, ApiParam, ApiSpec, ApiToken, ApiType,
 };
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
+
+use crate::sync::lock;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Prepared {
@@ -253,4 +256,38 @@ pub fn next(
         .collect();
     args.insert(paging.param.clone(), value);
     Some(args)
+}
+
+const MAX_WALKS: usize = 1000;
+
+#[derive(Clone, Default)]
+pub struct Walks(Arc<Mutex<HashMap<String, (Value, u64)>>>);
+
+impl Walks {
+    pub fn next(
+        &self,
+        api: &str,
+        endpoint: &ApiEndpoint,
+        values: &Map<String, Value>,
+        data: &Value,
+    ) -> Option<Map<String, Value>> {
+        let args = next(endpoint, values, data)?;
+        let paging = endpoint.pagination.as_ref()?;
+        let mut walk = values.clone();
+        let at = walk.remove(&paging.param).unwrap_or_default();
+        if paging.kind == ApiPageKind::Cursor {
+            return (args.get(&paging.param) != Some(&at)).then_some(args);
+        }
+        let Some(rows) = super::schema::rows(data) else {
+            return Some(args);
+        };
+        let walk = json!([api, endpoint.path, walk]);
+        let mut walks = lock(&self.0);
+        if walks.len() >= MAX_WALKS {
+            walks.clear();
+        }
+        let before = walks.insert(walk.to_string(), (at.clone(), rows));
+        let repeats = before.is_some_and(|(page, seen)| page != at && seen == rows);
+        (!repeats).then_some(args)
+    }
 }

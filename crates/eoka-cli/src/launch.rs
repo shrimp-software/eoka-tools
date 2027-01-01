@@ -26,6 +26,9 @@ pub(crate) async fn resolve_launch_spec(cli: &Cli) -> Result<LaunchSpec, String>
         return Ok(LaunchSpec::Connect { ws_url });
     }
     if let Some(spec) = &cli.cdp {
+        if let Some(connected) = take_remembered(cli, spec).await {
+            return Ok(connected);
+        }
         let ws_url = launch_spec::resolve_cdp_spec(spec)?;
         return Ok(LaunchSpec::Connect { ws_url });
     }
@@ -74,6 +77,42 @@ pub(crate) async fn resolve_launch_spec(cli: &Cli) -> Result<LaunchSpec, String>
         auto_solve_cloudflare: cli.auto_solve_cloudflare,
         sandbox: !cli.no_sandbox,
     })
+}
+
+fn remembered_path(session: &str) -> std::path::PathBuf {
+    eoka_sdk::session::pid_path(session).with_extension("cdp")
+}
+
+async fn take_remembered(cli: &Cli, port: &str) -> Option<LaunchSpec> {
+    let asks_chrome = matches!(cli.command, Some(Command::Doctor | Command::CdpUrl { .. }));
+    if cli.daemon || asks_chrome || port.trim().parse::<u16>().is_err() {
+        return None;
+    }
+    let path = remembered_path(&cli.session);
+    let known = std::fs::read_to_string(&path).ok()?;
+    if uses_a_browser(cli.command.as_ref()) {
+        std::fs::remove_file(&path).ok()?;
+    }
+    let status = eoka_sdk::session_status(&cli.session).await?;
+    remembered(&known, port.trim(), &status)
+}
+
+fn remembered(known: &str, port: &str, status: &Value) -> Option<LaunchSpec> {
+    let ws_url = known.strip_prefix(port)?.strip_prefix('\n')?.to_owned();
+    let running = serde_json::from_value(status["settingFingerprints"].clone()).ok()?;
+    let connected = LaunchSpec::Connect { ws_url };
+    connected
+        .conflicting_setting(&running)
+        .is_none()
+        .then_some(connected)
+}
+
+pub(crate) fn remember_chrome(cli: &Cli, spec: &LaunchSpec) {
+    let port = cli.cdp.as_deref().map(str::trim);
+    let port = port.filter(|port| port.parse::<u16>().is_ok());
+    if let (Some(port), LaunchSpec::Connect { ws_url }) = (port, spec) {
+        let _ = std::fs::write(remembered_path(&cli.session), format!("{port}\n{ws_url}"));
+    }
 }
 
 fn uses_a_browser(command: Option<&Command>) -> bool {
@@ -218,5 +257,22 @@ mod tests {
         let port = port_answering(Some("running"));
         assert_eq!(found(&status_of(&LaunchSpec::launch(true)), &[port]), None);
         assert_eq!(found(&serde_json::json!({}), &[port]), None);
+    }
+
+    #[test]
+    fn the_remembered_chrome_is_used_only_for_its_port_and_session() {
+        let mine = url(9222, "mine");
+        let known = format!("9222\n{mine}");
+        let status = status_connected_to(mine.clone());
+        let used = |port: &str, status: &Value| match remembered(&known, port, status) {
+            Some(LaunchSpec::Connect { ws_url }) => Some(ws_url),
+            _ => None,
+        };
+        assert_eq!(used("9222", &status), Some(mine));
+        assert_eq!(used("922", &status), None);
+        assert_eq!(used("9223", &status), None);
+        let other = status_connected_to(url(9222, "other"));
+        assert_eq!(used("9222", &other), None);
+        assert_eq!(used("9222", &serde_json::json!({})), None);
     }
 }
