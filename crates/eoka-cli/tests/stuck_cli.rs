@@ -754,12 +754,15 @@ fn only_process(arguments: &[&str]) -> String {
 #[ignore = "requires Chrome; a session whose Chrome hangs still closes"]
 fn a_session_closes_although_its_chrome_does_not_answer() {
     let site = Site::start(route);
-    let session = session("stuck-chrome");
+    let starter = session("stuck-chrome");
+    starter.run(&["open", &site.url("/")]);
+    let session =
+        session("stuck-closed").env(eoka_protocol::env::STATE_DIR, starter.state_dir().display());
     session.run(&["open", &site.url("/")]);
     let host = only_process(&[
         "-f",
         "--",
-        &format!("--chrome-host {}", session.state_dir().display()),
+        &format!("--chrome-host {}", starter.state_dir().display()),
     ]);
     let chrome = only_process(&["-P", &host]);
     assert!(signal(&chrome, "-STOP"));
@@ -767,7 +770,7 @@ fn a_session_closes_although_its_chrome_does_not_answer() {
     let next = Instant::now();
     session.run(&["open", &site.url("/")]);
     let next = next.elapsed();
-    assert!(signal(&chrome, "-KILL"));
+    assert!(signal(&chrome, "-KILL"), "Chrome did not stay stopped");
     assert!(output.status.success(), "{response}");
     assert!(next < Duration::from_secs(25), "{next:?}");
     session.run(&["close"]);
