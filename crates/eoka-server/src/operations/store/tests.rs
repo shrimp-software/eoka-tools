@@ -154,6 +154,74 @@ async fn a_session_keeps_its_own_running_steps_after_its_lock_file_was_deleted()
 }
 
 #[tokio::test]
+async fn other_sessions_can_write_while_a_step_reaches_the_disk() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path().join("state")).await.unwrap();
+    *store.on_sync.lock().unwrap() = Some(|directory| {
+        let other = Connection::open(directory.join("operations.sqlite3")).unwrap();
+        other.busy_timeout(std::time::Duration::ZERO).unwrap();
+        other
+            .execute(
+                "INSERT INTO download_records(id,runtime,record) VALUES(hex(randomblob(8)),'other','{}')",
+                [],
+            )
+            .map_err(std::io::Error::other)?;
+        Ok(())
+    });
+    let step = operation(&store.runtime, OperationState::Running, None);
+    let id = step.id.clone();
+    store.admit(step, b"click".to_vec()).await.unwrap();
+    store
+        .update(id, |record| record.dispatch_intent = true)
+        .await
+        .unwrap();
+    let written: u64 = store
+        .connection
+        .lock()
+        .unwrap()
+        .query_row("SELECT count(*) FROM download_records", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(written, 2);
+}
+
+#[tokio::test]
+async fn a_step_whose_record_did_not_reach_the_disk_is_not_dispatched() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path().join("state")).await.unwrap();
+    let step = operation(&store.runtime, OperationState::Running, None);
+    let id = step.id.clone();
+    store.admit(step, b"click".to_vec()).await.unwrap();
+    *store.on_sync.lock().unwrap() = Some(|_| Err(std::io::ErrorKind::StorageFull.into()));
+    let intent = crate::operations::Intent {
+        store: store.clone(),
+        id,
+    };
+    let refused = eoka::DispatchObserver::before_dispatch(&intent, eoka::DispatchPhase::Input)
+        .await
+        .unwrap_err();
+    assert!(refused
+        .to_string()
+        .contains("Could not durably record dispatch intent"));
+}
+
+#[tokio::test]
+async fn downloads_still_reach_the_disk_before_their_commit_returns() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path().join("state")).await.unwrap();
+    let step = operation(&store.runtime, OperationState::Running, None);
+    store.admit(step, b"click".to_vec()).await.unwrap();
+    let full: u8 = store
+        .connection
+        .lock()
+        .unwrap()
+        .query_row("PRAGMA synchronous", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(full, 2);
+}
+
+#[tokio::test]
 async fn settled_downloads_cost_recovery_no_commits_and_no_lock_files() {
     let root = tempfile::tempdir().unwrap();
     let state = root.path().join("state");

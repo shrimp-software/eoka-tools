@@ -18,12 +18,18 @@ const EXPIRE_BATCH: usize = 1000;
 const EXPIRABLE: &str = "SELECT id,record FROM operations
      WHERE state IN ('finished','interrupted') AND finished < ? LIMIT ?";
 
+#[cfg(test)]
+type OnSync = fn(&Path) -> std::io::Result<()>;
+
 pub struct Store {
     pub(crate) connection: Mutex<Connection>,
     pub runtime: String,
     key: Vec<u8>,
     directory: PathBuf,
     last_recovery: Mutex<std::time::Instant>,
+    write_ahead_log: File,
+    #[cfg(test)]
+    on_sync: Mutex<Option<OnSync>>,
     _lock: File,
 }
 
@@ -151,6 +157,7 @@ impl Store {
         )?;
         #[cfg(unix)]
         File::open(path)?.sync_all()?;
+        let write_ahead_log = private_file(&path.join("operations.sqlite3-wal"))?;
         Ok(Arc::new(Self {
             connection: Mutex::new(connection),
             runtime,
@@ -158,6 +165,9 @@ impl Store {
             _lock: runtime_lock,
             directory: path.into(),
             last_recovery: Mutex::new(std::time::Instant::now()),
+            write_ahead_log,
+            #[cfg(test)]
+            on_sync: Mutex::new(None),
         }))
     }
 
@@ -174,6 +184,45 @@ impl Store {
             f(&mut connection)
         })
         .await?
+    }
+
+    async fn run_syncing_after_unlock<T: Send + 'static>(
+        self: &Arc<Self>,
+        f: impl FnOnce(&mut Connection) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let store = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let (result, changed) = store.commit_unsynced(f)?;
+            if changed {
+                store.sync_log()?;
+            }
+            result
+        })
+        .await?
+    }
+
+    fn commit_unsynced<T>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<T>,
+    ) -> Result<(Result<T>, bool)> {
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| anyhow!("Operation store unavailable"))?;
+        let before = connection.total_changes();
+        connection.pragma_update(None, "synchronous", "NORMAL")?;
+        let result = f(&mut connection);
+        connection.pragma_update(None, "synchronous", "FULL")?;
+        let changed = connection.total_changes() != before;
+        Ok((result, changed))
+    }
+
+    fn sync_log(&self) -> std::io::Result<()> {
+        #[cfg(test)]
+        if let Some(on_sync) = *crate::sync::lock(&self.on_sync) {
+            on_sync(&self.directory)?;
+        }
+        sync_file(&self.write_ahead_log)
     }
 
     pub async fn recover(self: &Arc<Self>) -> Result<()> {
@@ -219,7 +268,7 @@ impl Store {
         canonical: Vec<u8>,
     ) -> Result<(OperationRecord, bool)> {
         let digest = self.digest(&canonical)?;
-        self.run(move |connection| {
+        self.run_syncing_after_unlock(move |connection| {
             let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             if let Some(existing) = bound_operation(&tx, &record.id, &digest)? {
                 return Ok((existing, false));
@@ -257,7 +306,7 @@ impl Store {
         id: String,
         f: impl FnOnce(&mut OperationRecord) + Send + 'static,
     ) -> Result<OperationRecord> {
-        self.run(move |connection| {
+        self.run_syncing_after_unlock(move |connection| {
             let tx =
                 connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let json: String =
@@ -286,6 +335,21 @@ impl Store {
             Ok(record)
         })
         .await
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn sync_file(log: &File) -> std::io::Result<()> {
+    log.sync_data()
+}
+
+#[cfg(target_os = "macos")]
+#[expect(unsafe_code, reason = "fsync on a descriptor the caller keeps open")]
+fn sync_file(log: &File) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    match unsafe { libc::fsync(log.as_raw_fd()) } {
+        0 => Ok(()),
+        _ => Err(std::io::Error::last_os_error()),
     }
 }
 
