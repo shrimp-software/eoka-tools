@@ -417,7 +417,9 @@ impl PageScope {
     }
 
     fn loss(&self) -> eoka_protocol::ErrorDetail {
-        if self.owns_page() {
+        if matches!(self.caller, Caller::Sidecar) {
+            crate::state::browser_lost()
+        } else if self.owns_page() {
             reconnect::launched_chrome_died()
         } else {
             self.chrome.tell_loss()
