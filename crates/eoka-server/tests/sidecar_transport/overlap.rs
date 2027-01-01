@@ -226,6 +226,9 @@ fn losing_chrome_ends_every_overlapping_call_at_once() {
             reply["error"]["data"]["detail"]["code"], "browser_lost",
             "{reply}"
         );
+        let told = reply["error"]["data"]["detail"].to_string();
+        assert!(told.contains("launch or connect a new one"), "{told}");
+        assert!(!told.contains("Open a URL"), "{told}");
     }
     assert!(started.elapsed() < Duration::from_secs(5));
 }
