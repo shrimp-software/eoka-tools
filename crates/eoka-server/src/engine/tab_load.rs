@@ -65,9 +65,10 @@ impl Engine {
     ) -> Answer {
         if loaded.lost_its_browser() {
             self.forget_lost_browser().await;
+            let loss = reconnect::launched_chrome_died();
             return Err(match loaded.page {
-                Err(cause) => lost_mid_command(cause),
-                Ok(_) => missing_browser(true),
+                Err(cause) => lost_mid_command(cause, loss),
+                Ok(_) => loss.into(),
             });
         }
         self.loaded_page = Some(loaded.page);

@@ -293,6 +293,9 @@ async fn main() {
         .await
         .unwrap_or_else(|error| Response::err(error.to_string()))
         .with_meta(meta(request_cmd));
+    if response.ok && !matches!(command, Command::Close) {
+        launch::remember_chrome(&cli, &spec);
+    }
 
     if observe_after && response.ok {
         if let Some(text) = opened_text(session, spec, &response).await {

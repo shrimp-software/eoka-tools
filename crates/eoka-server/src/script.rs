@@ -17,8 +17,9 @@ use serde_json::Value;
 
 use crate::engine::blockers::Remedies;
 
+pub(crate) use answers::follow_requests;
 pub use answers::Answers;
-pub use fallback::{collect as fallbacks, exact};
+pub use fallback::{collect as fallbacks, exact, known};
 pub use fast::{hasten, types_fast, AFTER_TYPING};
 pub use locator::{describe, describe_value, in_row, replayable, summary, Control, Replayable};
 pub use replay::{pin_script_step, plan, replay, Driver, Found, Plan, Planned, Refusal, Sent};

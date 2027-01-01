@@ -66,6 +66,17 @@ impl Engine {
             return answer;
         }
         self.leave_closed_tab();
+        if self.tab_closed_itself() && self.chrome_is_quitting().await {
+            self.forget_lost_browser().await;
+            if let Some(loss) = self.loss_detail() {
+                return match answer {
+                    Err(error) if reconnect::names_no_tab(&error) => {
+                        Err(reconnect::explain_lost_browser(error, loss))
+                    }
+                    answer => lost_mid_answer(answer, loss),
+                };
+            }
+        }
         let whereabouts = if self.tab_closed_itself() {
             if asker == Asker::Replay {
                 Whereabouts::Unknown

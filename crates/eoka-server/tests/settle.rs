@@ -76,6 +76,9 @@ async fn serve() -> String {
                     .nth(1)
                     .unwrap_or_default()
                     .trim_matches(['/', '?']);
+                if path == "poll" {
+                    std::future::pending::<()>().await;
+                }
                 if path == "slow" {
                     tokio::time::sleep(Duration::from_millis(400)).await;
                 }
@@ -214,5 +217,53 @@ async fn a_look_after_an_in_page_route_change_shows_the_new_route() {
         .unwrap();
     assert!(item.url.ends_with("/item"), "{}", item.url);
     assert_eq!(item.headings, ["Arrived"]);
+    browser.close().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome"]
+async fn a_request_that_never_ends_is_waited_for_once() {
+    const TO_ITEM: &str = "history.pushState(0, '', '/item'); void fetch('/slow').then(answer => answer.text()).then(html => { document.body.innerHTML = html })";
+    let browser = Browser::launch().await.unwrap();
+    let site = serve().await;
+    let page = witnessed(&browser).await;
+    let directory = tempfile::tempdir().unwrap();
+    let agent = AgentSession::in_directory(directory.path().into());
+    let look = async || {
+        let started = std::time::Instant::now();
+        let seen = agent.observe(&browser, &page, Default::default()).await;
+        (seen.unwrap().page.unwrap(), started.elapsed())
+    };
+    page.goto(format!("{site}/plain")).await.unwrap();
+    look().await;
+    page.eval::<()>("globalThis.poll = new AbortController(); void fetch('/poll', { signal: poll.signal }).catch(() => {})")
+        .discard()
+        .await
+        .unwrap();
+    for route in 0..4 {
+        let push = format!("history.pushState(0, '', '/route-{route}')");
+        page.eval::<()>(&push).discard().await.unwrap();
+        let (seen, took) = look().await;
+        assert!(
+            seen.url.ends_with(&format!("/route-{route}")),
+            "{}",
+            seen.url
+        );
+        assert_eq!(took >= BUDGET, route == 0, "route {route}: {took:?}");
+    }
+    page.eval::<()>(TO_ITEM).discard().await.unwrap();
+    assert_eq!(look().await.0.headings, ["Arrived"], "beside the poll");
+    page.eval::<()>("history.pushState(0, '', '/'); document.body.innerHTML = '<h1>Shop</h1>'")
+        .discard()
+        .await
+        .unwrap();
+    look().await;
+    page.eval::<()>("poll.abort()").discard().await.unwrap();
+    page.wait_until(eoka::Expectation::network_idle(Duration::ZERO))
+        .await
+        .unwrap();
+    look().await;
+    page.eval::<()>(TO_ITEM).discard().await.unwrap();
+    assert_eq!(look().await.0.headings, ["Arrived"]);
     browser.close().await.unwrap();
 }

@@ -126,6 +126,7 @@ impl Engine {
 pub(super) struct ApiTokens {
     values: Arc<Mutex<HashMap<String, String>>>,
     sites: Arc<Mutex<HashMap<Option<String>, SharedSite>>>,
+    walks: crate::api::Walks,
 }
 
 type SharedSite = Arc<RwLock<Renewals>>;
@@ -254,7 +255,11 @@ impl ApiClient {
             .unwrap_or_else(|_| serde_json::Value::String(response.body.clone()));
         let next = (200..300)
             .contains(&response.status)
-            .then(|| crate::api::next(&call.endpoint, &call.values, &data))
+            .then(|| {
+                self.tokens
+                    .walks
+                    .next(&spec.name, &call.endpoint, &call.values, &data)
+            })
             .flatten();
         Reply::json(ApiCallResult {
             status: response.status,

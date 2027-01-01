@@ -343,7 +343,10 @@ async fn follow(
     }
 }
 
-async fn enable(transport: &Transport, session: &SessionId) -> eoka::Result<()> {
+pub(crate) async fn follow_requests(
+    transport: &Transport,
+    session: &SessionId,
+) -> eoka::Result<()> {
     let quiet = json!({
         "maxTotalBufferSize": 0,
         "maxResourceBufferSize": 0,
@@ -380,7 +383,7 @@ impl Watched {
             changed,
             follower: tokio::spawn(follow(session, ledger, sender, events)),
         };
-        enable(transport, &watched.session).await?;
+        follow_requests(transport, &watched.session).await?;
         Ok(watched)
     }
 }

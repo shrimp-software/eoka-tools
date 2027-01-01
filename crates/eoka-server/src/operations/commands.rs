@@ -42,6 +42,14 @@ pub fn failure(error: anyhow::Error, id: Option<String>) -> ServerError {
         }));
     }
     let unknown = error.downcast_ref::<OutcomeUnknown>().is_some();
+    let missing = error
+        .downcast_ref::<ServerError>()
+        .map(|error| error.detail().code)
+        .filter(|code| {
+            [DetailCode::NoActiveTab, DetailCode::NoBrowserOpen]
+                .iter()
+                .any(|missing| code == missing.as_str())
+        });
     let status = if unknown {
         eoka_protocol::OperationStatus::OutcomeUnknown
     } else {
@@ -49,10 +57,10 @@ pub fn failure(error: anyhow::Error, id: Option<String>) -> ServerError {
     };
     ServerError::from(
         ErrorDetail::new(
-            if unknown {
-                "outcome_unknown"
-            } else {
-                "invalid_action"
+            match missing {
+                _ if unknown => "outcome_unknown".to_owned(),
+                Some(code) => code,
+                None => "invalid_action".to_owned(),
             },
             format!("{error:#}"),
         )

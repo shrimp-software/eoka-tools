@@ -71,6 +71,11 @@ last session closes. `--persist` and `--from-profile` sessions keep a Chrome of
 their own. If Chrome dies, every session sharing it gets `browser_lost` and the
 next `open` starts a new one.
 
+A session connected with `--cdp` gets `browser_lost` once when its link to
+Chrome is cut. The next command connects again and goes on in the same tab; set
+emulation, extra headers and network recording again. If Chrome was restarted
+on the same port, its old tabs are gone and `open` goes on in the new Chrome.
+
 ## Blocked and busy sessions
 
 No CLI command blocks indefinitely. A tab with an open JavaScript dialog, or one
