@@ -121,6 +121,15 @@ impl Blocker {
     }
 }
 
+pub(super) fn silent(command: &str) -> ErrorDetail {
+    ErrorDetail::new(
+        "page_unresponsive",
+        format!("`{command}` timed out and Chrome itself does not answer: the link to it is silent, or Chrome is stopped or overloaded."),
+    )
+    .retryable(false)
+    .hint("Check the link to Chrome and that Chrome runs, then look at the page before you repeat an action.")
+}
+
 pub(super) fn stalled(remedies: &Remedies<'_>, observed: String) -> ErrorDetail {
     ErrorDetail::new(
         "page_unresponsive",
