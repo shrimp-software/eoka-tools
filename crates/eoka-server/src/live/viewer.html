@@ -162,11 +162,14 @@ function connect() {
     $("url").textContent = "This link is missing its token. Ask the agent for a new live view URL.";
     return;
   }
-  socket = new WebSocket("ws://" + location.host + "/ws?token=" + encodeURIComponent(token));
+  socket = new WebSocket("ws://" + location.host + "/ws?token=" + encodeURIComponent(token) + "&seen=1");
   socket.onopen = () => { retry = 500; $("dot").classList.add("live"); };
   socket.onmessage = (event) => {
     const message = JSON.parse(event.data);
-    if (message.t === "frame") show(message);
+    if (message.t === "frame") {
+      send({ t: "seen", n: message.n });
+      show(message);
+    }
     else if (message.t === "status") status(message);
   };
   socket.onclose = () => {

@@ -2,6 +2,7 @@ mod input;
 mod pipeline;
 mod server;
 mod stream;
+mod window;
 
 use futures_util::future::BoxFuture;
 use std::sync::atomic::AtomicU64;

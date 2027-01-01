@@ -173,8 +173,15 @@ impl Takeover {
     }
 
     async fn viewer(&self) -> Viewer {
+        self.viewer_with("").await
+    }
+
+    async fn viewer_with(&self, options: &str) -> Viewer {
         let shared = &self.running.shared;
-        let url = format!("ws://127.0.0.1:{}/ws?token={}", shared.port, shared.token);
+        let url = format!(
+            "ws://127.0.0.1:{}/ws?token={}{options}",
+            shared.port, shared.token
+        );
         let viewer = tokio_tungstenite::connect_async(url).await.unwrap().0;
         self.chrome.sees("Page.startScreencast", 1).await;
         viewer
@@ -596,6 +603,61 @@ async fn a_viewer_that_stays_stalled_is_dropped() {
     let (takeover, _stopped_reading) = Takeover::with_viewer().await;
     first_unacked_frame(&takeover).await;
     assert_eq!(*takeover.running.shared.viewers.borrow(), 1);
+    tokio::time::pause();
+    tokio::time::advance(server::VIEWER_STALL_TIMEOUT).await;
+    tokio::time::resume();
+    until("the stalled viewer is dropped", || {
+        *takeover.running.shared.viewers.borrow() == 0
+    })
+    .await;
+}
+
+async fn next_frame_within(viewer: &mut Viewer, limit: Duration) -> Option<u64> {
+    tokio::time::timeout(limit, async {
+        loop {
+            let text = viewer.next().await.unwrap().unwrap().into_text().unwrap();
+            let message: Value = serde_json::from_str(&text).unwrap();
+            if message["t"] == "frame" {
+                return message["n"].as_u64().unwrap();
+            }
+        }
+    })
+    .await
+    .ok()
+}
+
+#[tokio::test]
+async fn a_viewer_that_has_not_seen_a_picture_gets_the_newest_one_next() {
+    let takeover = Takeover::start().await;
+    let mut viewer = takeover.viewer_with("&seen=1").await;
+    takeover.chrome.frame(1);
+    let wait = Duration::from_secs(5);
+    assert_eq!(next_frame_within(&mut viewer, wait).await, Some(1));
+    for number in 2..=5 {
+        takeover.chrome.frame(number);
+    }
+    until("the newest picture", || {
+        takeover
+            .running
+            .shared
+            .frames
+            .borrow()
+            .as_ref()
+            .is_some_and(|frame| frame.number == 5)
+    })
+    .await;
+    let early = next_frame_within(&mut viewer, Duration::from_millis(50)).await;
+    assert_eq!(early, None);
+    send(&mut viewer, json!({"t": "seen", "n": 1})).await;
+    assert_eq!(next_frame_within(&mut viewer, wait).await, Some(5));
+}
+
+#[tokio::test]
+async fn a_viewer_that_never_says_it_saw_a_picture_is_dropped() {
+    let takeover = Takeover::start().await;
+    let mut viewer = takeover.viewer_with("&seen=1").await;
+    takeover.chrome.frame(1);
+    next_frame_within(&mut viewer, Duration::from_secs(5)).await;
     tokio::time::pause();
     tokio::time::advance(server::VIEWER_STALL_TIMEOUT).await;
     tokio::time::resume();
