@@ -156,3 +156,52 @@ async fn an_action_after_chrome_died_says_so() {
         assert_eq!(error["code"], "browser_lost", "{attempt}: {error}");
     }
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Chrome"]
+async fn a_command_cut_off_by_its_daemon_dying_says_the_daemon_is_gone() {
+    let site = Site::start(route);
+    let session = Session::new("dead-daemon").flags(&["--json"]);
+    session.run(&["open", &site.url("/")]);
+    let pid = std::fs::read_to_string(eoka_sdk::session::pid_path(&session.name)).unwrap();
+    let waiting = session
+        .tokio_command(&["wait", "--selector", "#never", "--timeout", "20000"])
+        .output();
+    let killing = async {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        std::process::Command::new("kill")
+            .args(["-9", pid.trim()])
+            .status()
+            .unwrap()
+    };
+    let (output, killed) = tokio::join!(waiting, killing);
+    assert!(killed.success());
+    let error = support::parse(&["wait"], &output.unwrap())["error_detail"].clone();
+    assert_eq!(error["code"], "transport_error", "{error}");
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("no longer running"), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Chrome"]
+async fn a_look_at_a_crashed_tab_names_the_crash() {
+    let (port, browser) = debuggable_browser(&[]).await;
+    let site = Site::start(route);
+    let session = connected("crashed-tab", port);
+    session.run(&["open", &site.url("/")]);
+    let tab = browser
+        .tabs()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|tab| tab.url.starts_with(&site.url("/")))
+        .unwrap();
+    let page = browser.attach_page(&tab.id).await.unwrap();
+    let nothing = serde_json::json!({});
+    let crashing = page.session().send::<_, Value>("Page.crash", &nothing);
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), crashing).await;
+    let error = refused(&session, &["--agent", "view"]);
+    assert_eq!(error["code"], "target_crashed", "{error}");
+    browser.close().await.unwrap();
+}
