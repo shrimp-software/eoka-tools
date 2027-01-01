@@ -5,13 +5,14 @@ pub enum Stop {
     Blocked(Blocker),
     Unresponsive(Duration),
     Frozen,
+    Silent,
 }
 
 impl Stop {
     pub fn blocker(&self) -> Option<&Blocker> {
         match self {
             Stop::Blocked(blocker) => Some(blocker),
-            Stop::Unresponsive(_) | Stop::Frozen => None,
+            Stop::Unresponsive(_) | Stop::Frozen | Stop::Silent => None,
         }
     }
 
@@ -29,6 +30,7 @@ impl Stop {
                 remedies,
                 format!("`{command}` timed out and the page does not answer a liveness probe."),
             ),
+            Stop::Silent => silent(command),
         }
     }
 }
@@ -89,7 +91,11 @@ pub fn after_timeout(page: &Page, probes: bool) -> BoxFuture<'_, Option<Stop>> {
     Box::pin(async move {
         match confirmed(page, Duration::ZERO).await {
             Some(blocker) => Some(Stop::Blocked(blocker)),
-            None if probes && !responsive(page).await => Some(Stop::Frozen),
+            None if probes => match tokio::join!(responsive(page), chrome_answers(page)) {
+                (true, _) => None,
+                (false, true) => Some(Stop::Frozen),
+                (false, false) => Some(Stop::Silent),
+            },
             None => None,
         }
     })

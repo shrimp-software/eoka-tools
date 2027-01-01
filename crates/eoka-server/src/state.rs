@@ -419,13 +419,12 @@ impl AppState {
         if !lost {
             return error;
         }
-        let mut detail = eoka_protocol::ErrorDetail::new(
-            eoka_protocol::DetailCode::BrowserLost,
-            format!("{BROWSER_LOST} The command failed with: {}", error.message),
-        )
-        .retryable(false)
-        .hint(BROWSER_LOST_HINT)
-        .explained();
+        let mut detail = browser_lost();
+        let _ = write!(
+            detail.message,
+            " The command failed with: {}",
+            error.message
+        );
         detail.context = error.detail().context;
         crate::engine::replace_detail(&mut error, detail);
         error.data.get_or_insert_with(Default::default).cdp = None;
@@ -475,9 +474,16 @@ impl AppState {
 }
 
 const BROWSER_LOST: &str =
-    "Chrome exited or its connection dropped (it crashed or was killed), so this session's tabs are gone.";
+    "Chrome exited or its connection dropped (it crashed or was killed), so this session can no longer reach its tabs.";
 pub(crate) const BROWSER_LOST_HINT: &str =
     "Close this browser session and launch or connect a new one; retrying in this session cannot succeed.";
+
+pub(crate) fn browser_lost() -> eoka_protocol::ErrorDetail {
+    eoka_protocol::ErrorDetail::new(eoka_protocol::DetailCode::BrowserLost, BROWSER_LOST)
+        .retryable(false)
+        .hint(BROWSER_LOST_HINT)
+        .explained()
+}
 
 fn note_failure(slot: &mut Option<ServerError>, context: &str, error: eoka::Error) {
     match slot {

@@ -22,6 +22,7 @@ pub mod page_ops;
 mod persist;
 pub mod profile;
 mod proxy_forward;
+mod reconnect;
 mod scope;
 mod script;
 mod script_policy;
@@ -36,6 +37,7 @@ mod wasm;
 use fetch_worker::*;
 use futures_util::future::BoxFuture;
 pub(crate) use page_ops::another_call_may_satisfy;
+pub use reconnect::ConnectedChrome;
 pub use scope::{Apart, Begun, PageScope, Prepared};
 use storage::*;
 pub use tab_load::{LoadedTab, TabLoad};
@@ -126,7 +128,8 @@ pub struct Engine {
     live: crate::live::Live,
     patch_binary: Option<bool>,
     runner: Option<crate::script::RunnerHook>,
-    browser_lost: bool,
+    chrome: ConnectedChrome,
+    loss: Option<reconnect::Loss>,
     feeds_camera: bool,
     loaded_page: Option<Result<eoka::Page, ServerError>>,
     api_tokens: api::ApiTokens,
@@ -152,6 +155,7 @@ impl Engine {
             ),
             LaunchSpec::Connect { .. } | LaunchSpec::Reuse => ScriptPolicyState::default(),
         };
+        let chrome = ConnectedChrome::of(&spec);
         Self {
             spoken: None,
             agent: Default::default(),
@@ -170,7 +174,8 @@ impl Engine {
             live: Default::default(),
             patch_binary: None,
             runner: None,
-            browser_lost: false,
+            chrome,
+            loss: None,
             feeds_camera: false,
             loaded_page: None,
             api_tokens: Default::default(),
@@ -192,8 +197,9 @@ impl Engine {
 
     pub fn launch_with(&mut self, spec: LaunchSpec) -> BoxFuture<'_, Result<(), ServerError>> {
         Box::pin(async move {
+            self.chrome = ConnectedChrome::of(&spec);
             self.spec = spec;
-            self.ensure_browser().await
+            self.ensure_browser_with(FirstTab::Needed).await
         })
     }
 
@@ -307,13 +313,20 @@ impl Engine {
             eprintln!(
                 "[eoka] Chrome exited or its connection dropped; the next open relaunches it"
             );
+            let tab = self
+                .state
+                .as_ref()
+                .and_then(|state| state.current_tab_id.clone());
             self.release().await;
-            self.browser_lost = true;
+            self.note_loss(tab);
         }
         lost
     }
 
     async fn ensure_browser(&mut self) -> Result<(), ServerError> {
+        if self.state.is_none() && self.loss.is_some() && self.spec.is_live() {
+            return Err(no_browser());
+        }
         self.ensure_browser_with(FirstTab::Needed).await
     }
 
@@ -394,8 +407,9 @@ impl Engine {
                 crate::cloudflare::DEFAULT_SOLVE_TIMEOUT,
             );
         }
+        self.chrome.joined(&state.browser);
         self.state = Some(state);
-        self.browser_lost = false;
+        self.loss = None;
         self.feeds_camera = false;
         Ok(())
     }
@@ -410,13 +424,11 @@ impl Engine {
     }
 
     fn require_state(&self) -> Result<&BrowserState, ServerError> {
-        let lost = self.browser_lost;
-        self.state.as_ref().ok_or_else(|| missing_browser(lost))
+        self.state.as_ref().ok_or_else(no_browser)
     }
 
     fn require_state_mut(&mut self) -> Result<&mut BrowserState, ServerError> {
-        let lost = self.browser_lost;
-        self.state.as_mut().ok_or_else(|| missing_browser(lost))
+        self.state.as_mut().ok_or_else(no_browser)
     }
 
     fn require_tab(&self) -> Result<Arc<Tab>, ServerError> {
@@ -466,7 +478,11 @@ impl Engine {
             let cmd = request.cmd();
             let args = &request.args_json();
             let policy = blockers::policy(cmd, args);
-            self.forget_lost_browser().await;
+            self.follow_moved_chrome();
+            let just_lost = self.forget_lost_browser().await;
+            if self.may_reconnect(just_lost) {
+                self.reconnect(&request).await;
+            }
             self.notice_closed_tab(&request).await;
             let guard = self.guard();
             let before = guard.page.clone();
@@ -479,7 +495,10 @@ impl Engine {
             } else {
                 let answer = Box::pin(self.handle_command(request, args)).await;
                 if self.forget_lost_browser().await {
-                    return lost_mid_answer(answer);
+                    return match self.loss_detail() {
+                        Some(loss) => lost_mid_answer(answer, loss),
+                        None => answer,
+                    };
                 }
                 let guard = if guard.page.as_ref().is_some_and(blockers::closed) {
                     guard
@@ -492,10 +511,11 @@ impl Engine {
                 .tell_closed_tab(asker, cmd, args, policy, before.as_ref(), answer)
                 .await;
             self.live.follow(self.current_page().as_ref());
-            if self.browser_lost && self.state.is_none() {
-                return answer.map_err(explain_lost_browser);
+            self.settle_loss();
+            match self.loss_detail() {
+                Some(loss) => answer.map_err(|error| reconnect::explain_lost_browser(error, loss)),
+                None => answer,
             }
-            answer
         })
     }
 
@@ -707,25 +727,8 @@ fn unknown_command(cmd: &str) -> ServerError {
     )
 }
 
-const BROWSER_LOST: &str = "Chrome exited or its connection dropped (it crashed or was killed), so its tabs are gone. Open a URL to relaunch it.";
-
-fn explain_lost_browser(error: ServerError) -> ServerError {
-    let code = error.detail().code;
-    let missing = [
-        eoka_protocol::DetailCode::NoBrowserOpen,
-        eoka_protocol::DetailCode::NoActiveTab,
-    ]
-    .iter()
-    .any(|missing| code == missing.as_str());
-    if missing {
-        ServerError::coded(eoka_protocol::DetailCode::BrowserLost, BROWSER_LOST)
-    } else {
-        error
-    }
-}
-
-fn lost_mid_command(mut error: ServerError) -> ServerError {
-    let detail = lost_detail(error.detail());
+fn lost_mid_command(mut error: ServerError, loss: eoka_protocol::ErrorDetail) -> ServerError {
+    let detail = lost_detail(error.detail(), loss);
     replace_detail(&mut error, detail);
     error
 }
@@ -742,39 +745,31 @@ pub(crate) fn replace_detail(error: &mut ServerError, detail: eoka_protocol::Err
     error.data.get_or_insert_with(Default::default).detail = Some(detail);
 }
 
-fn lost_detail(cause: eoka_protocol::ErrorDetail) -> eoka_protocol::ErrorDetail {
-    let mut detail = eoka_protocol::ErrorDetail::coded(
-        eoka_protocol::DetailCode::BrowserLost,
-        format!("{BROWSER_LOST} The command failed with: {}", cause.message),
-    );
-    detail.context = cause.context;
-    detail
+fn lost_detail(
+    cause: eoka_protocol::ErrorDetail,
+    mut loss: eoka_protocol::ErrorDetail,
+) -> eoka_protocol::ErrorDetail {
+    let _ = write!(loss.message, " The command failed with: {}", cause.message);
+    loss.context = cause.context;
+    loss
 }
 
-fn lost_mid_answer(answer: Answer) -> Answer {
+fn lost_mid_answer(answer: Answer, loss: eoka_protocol::ErrorDetail) -> Answer {
     match answer {
-        Err(error) => Err(lost_mid_command(error)),
+        Err(error) => Err(lost_mid_command(error, loss)),
         Ok(Reply::Action(mut record)) => {
             if let Some(cause) = record.error.take() {
-                let detail = lost_detail(cause);
+                let detail = lost_detail(cause, loss);
                 record.error_code = Some(detail.code.clone());
                 record.error = Some(detail);
             }
             Ok(Reply::Action(record))
         }
         Ok(Reply::Agent(mut result)) => {
-            result.operation_error = result.operation_error.map(lost_detail);
+            result.operation_error = result.operation_error.map(|cause| lost_detail(cause, loss));
             Ok(Reply::Agent(result))
         }
         answer => answer,
-    }
-}
-
-fn missing_browser(lost: bool) -> ServerError {
-    if lost {
-        ServerError::coded(eoka_protocol::DetailCode::BrowserLost, BROWSER_LOST)
-    } else {
-        no_browser()
     }
 }
 

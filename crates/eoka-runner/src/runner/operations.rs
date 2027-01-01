@@ -420,7 +420,7 @@ pub(super) async fn try_click_any(
     ctx: &ExecutionContext,
 ) -> Result<()> {
     let group = match &action.operation.operation_id {
-        Some(id) => uuid::Uuid::parse_str(id).map_err(config_error)?,
+        Some(id) => uuid::Uuid::parse_str(&ctx.operation_id(id)).map_err(config_error)?,
         None => uuid::Uuid::new_v4(),
     };
     let targets: Vec<LocatorSpec> = action

@@ -237,7 +237,7 @@ fn remove_stale_sessions_in(directory: &Path, age: std::time::Duration) {
         })
         .collect();
     for lock in locks {
-        let files = ["log", "sock", "pid"].map(|extension| lock.with_extension(extension));
+        let files = ["log", "sock", "pid", "cdp"].map(|extension| lock.with_extension(extension));
         let untouched = std::iter::once(&lock).chain(&files).all(|path| {
             std::fs::symlink_metadata(path)
                 .and_then(|metadata| metadata.modified())

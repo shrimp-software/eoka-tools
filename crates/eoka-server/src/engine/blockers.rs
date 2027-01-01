@@ -18,6 +18,7 @@ pub const READ_LIMIT: Duration = Duration::from_secs(15);
 const PROBE_LIMIT: Duration = Duration::from_millis(400);
 const PROBE_REUSE: Duration = Duration::from_secs(1);
 const CONTROL_LIMIT: Duration = Duration::from_secs(2);
+const CHROME_ANSWER_LIMIT: Duration = Duration::from_secs(1);
 const SETTLE_LIMIT: Duration = Duration::from_secs(1);
 const RECENTLY_STOPPED: Duration = Duration::from_secs(5);
 const TRACKED_FRAMES: usize = 256;
@@ -628,6 +629,25 @@ async fn probe(page: &Page) -> Option<eoka::Result<Value>> {
 
 async fn responsive(page: &Page) -> bool {
     matches!(probe(page).await, Some(Ok(_)))
+}
+
+async fn chrome_answers(page: &Page) -> bool {
+    let nothing = json!({});
+    let asked = page
+        .session()
+        .send::<_, Value>("Browser.getVersion", &nothing);
+    tokio::time::timeout(CHROME_ANSWER_LIMIT, asked)
+        .await
+        .is_ok_and(|answer| answer.is_ok())
+}
+
+pub(crate) async fn chrome_silent(page: &Page) {
+    loop {
+        tokio::time::sleep(CHROME_ANSWER_LIMIT).await;
+        if !chrome_answers(page).await {
+            return;
+        }
+    }
 }
 
 async fn reverify(page: &Page) {

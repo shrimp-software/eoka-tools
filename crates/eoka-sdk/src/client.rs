@@ -201,7 +201,7 @@ async fn send_in_turn(
     let mut reply_limit = None;
     if !matches!(request, Request::SessionHello) {
         if let Ok(stream) = connect(session_name).await {
-            let hello = match exchange(stream, None, HELLO_LIMIT, None).await {
+            let hello = match greet(stream, &spec).await {
                 Ok(response) if response.ok => response.data.unwrap_or_default(),
                 Ok(_) => return Ok(non_retryable_error("protocol_mismatch", "Daemon compatibility could not be verified. Upgrade explicitly; no browser was restarted and no action was sent.")),
                 Err(Lost::Disconnected) => return Ok(other_version(session_name)),
@@ -300,6 +300,23 @@ const UNKNOWN_COMMAND_LIMIT_MS: u64 = 90_000;
 enum Lost {
     Timeout(Duration),
     Disconnected,
+}
+
+async fn greet(stream: ClientStream, spec: &LaunchSpec) -> Result<Response, Lost> {
+    let LaunchSpec::Connect { ws_url } = spec else {
+        return exchange(stream, None, HELLO_LIMIT, None).await;
+    };
+    let (reader, mut writer) = tokio::io::split(stream);
+    let mut reader = tokio::io::BufReader::new(reader);
+    let reply = async {
+        wire::write_frame(&mut writer, &wire::hello_frame_for(ws_url)).await?;
+        wire::read_frame(&mut reader).await
+    };
+    match tokio::time::timeout(HELLO_LIMIT, reply).await {
+        Ok(Ok(Some(reply))) => Ok(wire::response(reply)),
+        Ok(_) => Err(Lost::Disconnected),
+        Err(_) => Err(Lost::Timeout(HELLO_LIMIT)),
+    }
 }
 
 async fn exchange(
@@ -455,6 +472,15 @@ async fn daemon_activity(session_name: &str) -> (String, String) {
         session::log_path(session_name).display()
     );
     let Some(hello) = session_status(session_name).await else {
+        if connect(session_name).await.is_err() {
+            return (
+                "Its daemon is no longer running: it crashed or was stopped.".into(),
+                format!(
+                    "`eoka {flag}open URL` starts the session again; its page state is gone. The daemon log is {}.",
+                    session::log_path(session_name).display()
+                ),
+            );
+        }
         return (
             "The daemon does not answer status probes either, so its process is suspended or overloaded.".into(),
             last_resort,

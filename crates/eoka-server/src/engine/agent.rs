@@ -8,11 +8,7 @@ pub(super) enum AgentCall {
 impl Engine {
     pub(super) async fn handle_agent(&mut self, call: AgentCall) -> Answer {
         let state = self.require_state()?;
-        let page = state
-            .current_tab()
-            .ok_or_else(|| agent_error("Open a tab first"))?
-            .page
-            .clone();
+        let page = state.current_tab().ok_or_else(no_tab)?.page.clone();
         let mut result = match call {
             AgentCall::Observe(args) => {
                 let observed = self.agent.observe(state, &page, args).await;
@@ -59,7 +55,9 @@ fn observe_error(error: anyhow::Error) -> ServerError {
         Ok(error)
             if matches!(
                 error.code(),
-                eoka::ErrorCode::Unresponsive | eoka::ErrorCode::TargetClosed
+                eoka::ErrorCode::Unresponsive
+                    | eoka::ErrorCode::TargetClosed
+                    | eoka::ErrorCode::TargetCrashed
             ) =>
         {
             error.into()
