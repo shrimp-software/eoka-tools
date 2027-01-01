@@ -3,7 +3,7 @@ use std::collections::{HashMap, VecDeque};
 use crate::session_lanes::tab_loads_at_once;
 
 const FETCHES_AT_ONCE: usize = 32;
-const READS_AT_ONCE: usize = 8;
+const READS_AT_ONCE: usize = 32;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Lane {
