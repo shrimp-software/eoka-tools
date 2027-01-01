@@ -1,4 +1,5 @@
-use imap::extensions::idle::SetReadTimeout;
+use imap::extensions::idle::{SetReadTimeout, WaitOutcome};
+use imap::types::UnsolicitedResponse;
 use mailparse::{DispositionType, MailHeaderMap, ParsedMail};
 use regex::Regex;
 use std::collections::HashMap;
@@ -145,6 +146,9 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub const DEFAULT_IO_TIMEOUT: Duration = Duration::from_secs(30);
 const IMPLICIT_TLS_PORT: u16 = 993;
 const LOGOUT_TIMEOUT: Duration = Duration::from_secs(2);
+const IDLE_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_LISTEN: Duration = Duration::from_secs(2);
+const MAX_LOSSES_IN_A_ROW: u32 = 3;
 const MAX_PRE_TLS_LINE: usize = 8192;
 const STARTTLS_TAG: &str = "a0";
 const FIRST_DATE_BLOCK: usize = 200;
@@ -153,6 +157,19 @@ const DATE_BLOCK_GROWTH: usize = 4;
 const MAX_UID_SET_BYTES: usize = 7_900;
 
 type ReceivedDates = HashMap<u32, i64>;
+
+#[derive(Default)]
+struct Watch {
+    dates: ReceivedDates,
+    losses: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Heard {
+    News,
+    Nothing,
+    CannotListen,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MailboxMark {
@@ -168,15 +185,17 @@ impl MailboxMark {
 pub struct ImapClient {
     session: imap::Session<imap::Connection>,
     socket: Arc<TcpStream>,
-    mailbox: String,
+    config: ImapConfig,
     io_timeout: Duration,
     broken: bool,
+    message_count: u32,
+    announces_mail: Option<bool>,
 }
 
 impl Drop for ImapClient {
     fn drop(&mut self) {
         if !self.broken && arm_socket(&self.socket, Instant::now() + LOGOUT_TIMEOUT).is_ok() {
-            let _ = self.session.logout();
+            let _ = self.session.run_command("LOGOUT");
         }
         let _ = self.socket.shutdown(Shutdown::Both);
     }
@@ -198,16 +217,18 @@ impl ImapClient {
                 .login(&config.username, &config.password)
                 .map_err(|e| e.0)?;
             arm_socket(&socket, deadline)?;
-            session.select(&config.mailbox)?;
-            Ok(session)
+            let mailbox = session.select(&config.mailbox)?;
+            Ok((session, mailbox.exists))
         })();
         match opened.map_err(timeout_error) {
-            Ok(session) => Ok(Self {
+            Ok((session, message_count)) => Ok(Self {
                 session,
                 socket,
-                mailbox: config.mailbox.clone(),
+                config: config.clone(),
                 io_timeout: timeout,
                 broken: false,
+                message_count,
+                announces_mail: None,
             }),
             Err(e) => {
                 let _ = socket.shutdown(Shutdown::Both);
@@ -219,7 +240,8 @@ impl ImapClient {
     pub fn mark(&mut self) -> Result<MailboxMark> {
         let deadline = Instant::now() + self.io_timeout;
         self.guarded(deadline, |client| {
-            let mailbox = client.session.select(&client.mailbox)?;
+            let mailbox = client.session.select(&client.config.mailbox)?;
+            client.message_count = mailbox.exists;
             let next_uid = match mailbox.uid_next {
                 Some(next_uid) => next_uid,
                 None => client
@@ -262,13 +284,120 @@ impl ImapClient {
         mark: Option<MailboxMark>,
     ) -> Result<EmailMessage> {
         let deadline = Instant::now() + options.timeout;
-        let mut dates = ReceivedDates::new();
+        let mut watch = Watch::default();
         loop {
-            if let Some(msg) = self.poll_until(criteria, mark, deadline, &mut dates)? {
+            if let Some(msg) = self.look(criteria, mark, deadline, &mut watch)? {
                 return Ok(msg);
             }
             let pause = next_pause(deadline, options.poll_interval).ok_or(Error::Timeout)?;
-            std::thread::sleep(pause);
+            let next_look = Instant::now() + pause;
+            while let Some(rest) = time_until(next_look) {
+                match self.listen(rest) {
+                    Heard::News => break,
+                    Heard::Nothing => {}
+                    Heard::CannotListen => std::thread::sleep(rest),
+                }
+            }
+        }
+    }
+
+    fn look(
+        &mut self,
+        criteria: &SearchCriteria,
+        mark: Option<MailboxMark>,
+        deadline: Instant,
+        watch: &mut Watch,
+    ) -> Result<Option<EmailMessage>> {
+        let looked = if self.broken {
+            self.reopen(deadline)
+        } else {
+            Ok(())
+        }
+        .and_then(|()| self.poll_until(criteria, mark, deadline, &mut watch.dates));
+        match looked {
+            Err(error)
+                if self.broken
+                    && connection_failed(&error)
+                    && watch.losses < MAX_LOSSES_IN_A_ROW =>
+            {
+                watch.losses += 1;
+                Ok(None)
+            }
+            Ok(found) => {
+                watch.losses = 0;
+                Ok(found)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn reopen(&mut self, deadline: Instant) -> Result<()> {
+        let limit = time_until(deadline)
+            .ok_or(Error::Timeout)?
+            .min(self.io_timeout);
+        let mut fresh = Self::connect_with_timeout(&self.config, limit)?;
+        fresh.io_timeout = self.io_timeout;
+        fresh.announces_mail = self.announces_mail;
+        *self = fresh;
+        Ok(())
+    }
+
+    fn listen(&mut self, pause: Duration) -> Heard {
+        if self.broken {
+            return Heard::CannotListen;
+        }
+        if self.mail_came_during_last_command() {
+            return Heard::News;
+        }
+        if !self.server_announces_mail() {
+            return Heard::CannotListen;
+        }
+        self.idle(pause.min(MAX_LISTEN))
+    }
+
+    fn mail_came_during_last_command(&mut self) -> bool {
+        let count = &mut self.message_count;
+        self.session
+            .take_all_unsolicited()
+            .filter(|response| announces_new_mail(count, response))
+            .count()
+            > 0
+    }
+
+    fn server_announces_mail(&mut self) -> bool {
+        if let Some(known) = self.announces_mail {
+            return known;
+        }
+        let asked = self.guarded(Instant::now() + IDLE_REPLY_TIMEOUT, |client| {
+            Ok(client.session.capabilities()?.has_str("IDLE"))
+        });
+        *self.announces_mail.insert(asked.unwrap_or(false))
+    }
+
+    fn idle(&mut self, pause: Duration) -> Heard {
+        if arm_socket(&self.socket, Instant::now() + IDLE_REPLY_TIMEOUT).is_err() {
+            return Heard::CannotListen;
+        }
+        let until = Instant::now() + pause;
+        let count = &mut self.message_count;
+        let mut idle = self.session.idle();
+        idle.timeout(pause).keepalive(false);
+        let waited = idle.wait_while(|response| {
+            !announces_new_mail(count, &response) && time_until(until).is_some()
+        });
+        let closing = Instant::now() + LOGOUT_TIMEOUT;
+        if waited.is_err() || arm_socket(&self.socket, closing).is_err() {
+            let _ = self.socket.shutdown(Shutdown::Both);
+            drop(idle);
+            self.broken = true;
+            self.announces_mail = Some(false);
+            return Heard::CannotListen;
+        }
+        drop(idle);
+        self.broken = time_until(closing).is_none();
+        match waited {
+            Ok(WaitOutcome::MailboxChanged) => Heard::News,
+            _ => Heard::Nothing,
         }
     }
 
@@ -295,7 +424,7 @@ impl ImapClient {
         }
         arm_socket(&self.socket, deadline).map_err(timeout_error)?;
         let result = op(self);
-        if let Err(Error::Imap(imap::Error::Io(_) | imap::Error::ConnectionLost)) = result {
+        if result.as_ref().is_err_and(connection_failed) {
             self.broken = true;
         }
         result.map_err(timeout_error)
@@ -541,9 +670,42 @@ fn timeout_error(error: Error) -> Error {
     }
 }
 
-fn next_pause(deadline: Instant, poll_interval: Duration) -> Option<Duration> {
+fn connection_failed(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::Timeout
+            | Error::Imap(
+                imap::Error::Io(_)
+                    | imap::Error::ConnectionLost
+                    | imap::Error::Bye(_)
+                    | imap::Error::TagMismatch(_)
+                    | imap::Error::Parse(_)
+            )
+    )
+}
+
+fn announces_new_mail(message_count: &mut u32, response: &UnsolicitedResponse) -> bool {
+    match response {
+        UnsolicitedResponse::Exists(count) => {
+            let grew = *count > *message_count;
+            *message_count = *count;
+            grew
+        }
+        UnsolicitedResponse::Expunge(_) => {
+            *message_count = message_count.saturating_sub(1);
+            false
+        }
+        _ => false,
+    }
+}
+
+fn time_until(deadline: Instant) -> Option<Duration> {
     let remaining = deadline.saturating_duration_since(Instant::now());
-    (!remaining.is_zero()).then(|| poll_interval.min(remaining))
+    (!remaining.is_zero()).then_some(remaining)
+}
+
+fn next_pause(deadline: Instant, poll_interval: Duration) -> Option<Duration> {
+    time_until(deadline).map(|remaining| poll_interval.min(remaining))
 }
 
 fn arrived_after(uid: u32, mark: Option<MailboxMark>) -> bool {
@@ -809,22 +971,29 @@ pub mod async_client {
         ) -> Result<EmailMessage> {
             let deadline = Instant::now() + options.timeout;
             let interval = options.poll_interval.max(MIN_POLL_INTERVAL);
-            let mut dates = ReceivedDates::new();
+            let mut watch = Watch::default();
             loop {
                 let criteria = criteria.clone();
-                let mut known = std::mem::take(&mut dates);
+                let mut kept = std::mem::take(&mut watch);
                 let polled;
-                (polled, dates) = self
+                (polled, watch) = self
                     .run(move |client| {
-                        let polled = client.poll_until(&criteria, mark, deadline, &mut known)?;
-                        Ok((polled, known))
+                        let polled = client.look(&criteria, mark, deadline, &mut kept)?;
+                        Ok((polled, kept))
                     })
                     .await?;
                 if let Some(msg) = polled {
                     return Ok(msg);
                 }
                 let pause = next_pause(deadline, interval).ok_or(Error::Timeout)?;
-                tokio::time::sleep(pause).await;
+                let next_look = Instant::now() + pause;
+                while let Some(rest) = time_until(next_look) {
+                    match self.run(move |client| Ok(client.listen(rest))).await? {
+                        Heard::News => break,
+                        Heard::Nothing => {}
+                        Heard::CannotListen => tokio::time::sleep(rest).await,
+                    }
+                }
             }
         }
 
@@ -1359,6 +1528,140 @@ mod tests {
         assert_eq!(second.uid, 1);
     }
 
+    #[derive(Clone, Copy)]
+    enum Delivery {
+        AnnouncedWhileIdle,
+        AfterCutConnection,
+        AfterMixedUpAnswer,
+        NeverAsEveryConnectionIsCut,
+    }
+
+    fn serve_one_late_mail(delivery: Delivery) -> (u16, Arc<Mutex<usize>>) {
+        use std::io::BufRead;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let connections = Arc::new(Mutex::new(0));
+        let counted = Arc::clone(&connections);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut writer = stream?;
+                let mut lines = io::BufReader::new(writer.try_clone()?).lines();
+                *counted.lock().unwrap() += 1;
+                let first = *counted.lock().unwrap() == 1;
+                let (cut, mut arrived) = match delivery {
+                    Delivery::AnnouncedWhileIdle => (false, false),
+                    Delivery::AfterCutConnection => (first, !first),
+                    Delivery::AfterMixedUpAnswer => (false, !first),
+                    Delivery::NeverAsEveryConnectionIsCut => (true, false),
+                };
+                writer.write_all(b"* OK ready\r\n")?;
+                while let Some(Ok(line)) = lines.next() {
+                    let (tag, command) = line.split_once(' ').unwrap();
+                    let reply = if command.starts_with("CAPABILITY") {
+                        "* CAPABILITY IMAP4rev1 IDLE\r\n".to_string()
+                    } else if command.starts_with("SELECT") {
+                        "* 4 EXISTS\r\n".to_string()
+                    } else if command.starts_with("UID SEARCH") {
+                        if cut {
+                            break;
+                        }
+                        if first && matches!(delivery, Delivery::AfterMixedUpAnswer) {
+                            writer.write_all(b"a0 OK an earlier answer\r\n")?;
+                            break;
+                        }
+                        search_reply(arrived.then_some(5))
+                    } else if command.starts_with("UID FETCH") {
+                        body_reply(command)
+                    } else if command.starts_with("IDLE") {
+                        writer.write_all(b"+ idling\r\n* 5 EXISTS\r\n")?;
+                        arrived = true;
+                        lines.next();
+                        String::new()
+                    } else {
+                        String::new()
+                    };
+                    writer.write_all(format!("{reply}{tag} OK done\r\n").as_bytes())?;
+                }
+            }
+            Ok::<_, io::Error>(())
+        });
+        (port, connections)
+    }
+
+    #[test]
+    fn announced_mail_is_read_without_waiting_for_the_next_poll() {
+        let (port, _) = serve_one_late_mail(Delivery::AnnouncedWhileIdle);
+        let options = WaitOptions::new(Duration::from_secs(20), Duration::from_secs(60));
+        let msg = fake_client(port)
+            .wait_for_message(&SearchCriteria::new(), &options)
+            .unwrap();
+        assert_eq!(msg.uid, 5);
+    }
+
+    #[test]
+    fn a_wait_goes_on_after_its_connection_is_cut() {
+        let (port, connections) = serve_one_late_mail(Delivery::AfterCutConnection);
+        let msg = fake_client(port)
+            .wait_for_message(&SearchCriteria::new(), &patient_wait())
+            .unwrap();
+        assert_eq!(msg.uid, 5);
+        assert_eq!(*connections.lock().unwrap(), 2);
+    }
+
+    #[test]
+    fn a_wait_goes_on_over_a_new_connection_after_an_answer_to_another_command() {
+        let (port, connections) = serve_one_late_mail(Delivery::AfterMixedUpAnswer);
+        let msg = fake_client(port)
+            .wait_for_message(&SearchCriteria::new(), &patient_wait())
+            .unwrap();
+        assert_eq!(msg.uid, 5);
+        assert_eq!(*connections.lock().unwrap(), 2);
+    }
+
+    #[test]
+    fn a_wait_gives_up_when_every_connection_is_cut() {
+        let (port, connections) = serve_one_late_mail(Delivery::NeverAsEveryConnectionIsCut);
+        let result = fake_client(port).wait_for_message(&SearchCriteria::new(), &patient_wait());
+        assert!(matches!(result, Err(Error::Imap(_))), "{result:?}");
+        assert_eq!(*connections.lock().unwrap(), 4);
+    }
+
+    #[test]
+    fn only_a_growing_message_count_announces_mail() {
+        let mut count = 4;
+        let mut news = |response| announces_new_mail(&mut count, &response);
+        assert!(!news(UnsolicitedResponse::Exists(4)));
+        assert!(!news(UnsolicitedResponse::Expunge(2)));
+        assert!(news(UnsolicitedResponse::Exists(4)));
+        assert!(!news(UnsolicitedResponse::Recent(1)));
+    }
+
+    #[cfg(feature = "async")]
+    #[test]
+    fn an_async_wait_reads_announced_mail_and_survives_a_cut() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        for (delivery, poll) in [
+            (Delivery::AnnouncedWhileIdle, Duration::from_secs(60)),
+            (Delivery::AfterCutConnection, Duration::from_millis(1)),
+        ] {
+            let (port, _) = serve_one_late_mail(delivery);
+            let config = ImapConfig::new("127.0.0.1", port, "user", "pass").tls(false);
+            let options = WaitOptions::new(Duration::from_secs(20), poll);
+            let msg = runtime
+                .block_on(async {
+                    let mut client = AsyncImapClient::connect(&config).await?;
+                    client
+                        .wait_for_message(&SearchCriteria::new(), &options)
+                        .await
+                })
+                .unwrap();
+            assert_eq!(msg.uid, 5);
+        }
+    }
+
     #[cfg(feature = "async")]
     #[test]
     fn async_wait_reads_stale_dates_once() {
@@ -1475,6 +1778,31 @@ mod tests {
         assert!(matches!(result, Err(Error::Timeout)), "{:?}", result.err());
         assert!(started.elapsed() < Duration::from_secs(5));
         drop(server.join());
+    }
+
+    #[test]
+    fn closing_says_goodbye_without_waiting_for_the_answer() {
+        use std::io::BufRead;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut writer, _) = listener.accept()?;
+            let mut commands = io::BufReader::new(writer.try_clone()?).lines();
+            writer.write_all(b"* OK ready\r\n")?;
+            while let Some(line) = commands.next().transpose()? {
+                if line.ends_with("LOGOUT") {
+                    return Ok(commands.next().is_none());
+                }
+                let (tag, _) = line.split_once(' ').unwrap();
+                writer.write_all(format!("{tag} OK done\r\n").as_bytes())?;
+            }
+            Ok::<_, io::Error>(false)
+        });
+        let client = fake_client(port);
+        let started = Instant::now();
+        drop(client);
+        assert!(started.elapsed() < LOGOUT_TIMEOUT);
+        assert!(server.join().unwrap().unwrap());
     }
 
     #[test]

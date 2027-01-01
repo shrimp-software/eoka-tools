@@ -237,6 +237,10 @@ actions:
           selector: "input[name=code]"
 ```
 
+A matching email without the value that `action` needs, such as a welcome mail
+from the same sender, is passed over, and the step waits on for the next one
+until `timeout_ms`.
+
 ## Reusable Flows with Include
 
 Create reusable building blocks:
