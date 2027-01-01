@@ -455,6 +455,15 @@ async fn daemon_activity(session_name: &str) -> (String, String) {
         session::log_path(session_name).display()
     );
     let Some(hello) = session_status(session_name).await else {
+        if connect(session_name).await.is_err() {
+            return (
+                "Its daemon is no longer running: it crashed or was stopped.".into(),
+                format!(
+                    "`eoka {flag}open URL` starts the session again; its page state is gone. The daemon log is {}.",
+                    session::log_path(session_name).display()
+                ),
+            );
+        }
         return (
             "The daemon does not answer status probes either, so its process is suspended or overloaded.".into(),
             last_resort,
