@@ -701,3 +701,12 @@ fn a_cursor_that_names_its_own_page_ends_the_paging() {
     assert!(after("c7").is_some());
     assert_eq!(after("c6"), None);
 }
+
+#[test]
+fn a_misspelled_api_is_answered_without_reading_the_others() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("shop.yaml"), "name: [").unwrap();
+    std::fs::write(directory.path().join("notes.txt"), "").unwrap();
+    let missing = library::load_named(directory.path(), "shpo").unwrap_err();
+    assert!(missing.ends_with("kept APIs: shop"), "{missing}");
+}

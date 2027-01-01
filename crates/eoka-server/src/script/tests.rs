@@ -2094,3 +2094,12 @@ fn a_select_through_a_view_reference_replays_with_the_usual_wait_for_its_target(
     assert_eq!(perform(&steps[0]).1, &json!({}));
     assert_eq!(perform(&steps[1]).1, &json!({"missing_target_ms": 2_000}));
 }
+
+#[test]
+fn a_misspelled_script_is_answered_without_reading_the_others() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("checkout.yaml"), "name: [").unwrap();
+    std::fs::write(directory.path().join("notes.txt"), "").unwrap();
+    let missing = super::library::load_from(directory.path(), "chekout").unwrap_err();
+    assert!(missing.ends_with("kept scripts: checkout"), "{missing}");
+}
