@@ -17,6 +17,7 @@ use serde_json::Value;
 
 use crate::engine::blockers::Remedies;
 
+pub(crate) use answers::follow_requests;
 pub use answers::Answers;
 pub use fallback::{collect as fallbacks, exact, known};
 pub use fast::{hasten, types_fast, AFTER_TYPING};
