@@ -24,6 +24,7 @@ const MAX_CONNECTIONS: usize = 32;
 pub const MAX_VIEWERS: u32 = 8;
 const HEAD_TIMEOUT: Duration = Duration::from_secs(5);
 pub const VIEWER_STALL_TIMEOUT: Duration = Duration::from_secs(30);
+pub const PICTURE_ARRIVAL_TIMEOUT: Duration = Duration::from_secs(90);
 const MAX_VIEWER_MESSAGE: usize = 64 * 1024;
 
 pub struct Head {
@@ -294,7 +295,7 @@ async fn deliver(sink: &mut SplitSink<ViewerSocket, Message>, message: Message) 
 
 async fn stalled(window: Option<&FrameWindow>) {
     match window.and_then(FrameWindow::oldest_unseen) {
-        Some(sent) => tokio::time::sleep_until((sent + VIEWER_STALL_TIMEOUT).into()).await,
+        Some(sent) => tokio::time::sleep_until((sent + PICTURE_ARRIVAL_TIMEOUT).into()).await,
         None => std::future::pending().await,
     }
 }

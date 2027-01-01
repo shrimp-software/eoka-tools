@@ -659,10 +659,25 @@ async fn a_viewer_that_never_says_it_saw_a_picture_is_dropped() {
     takeover.chrome.frame(1);
     next_frame_within(&mut viewer, Duration::from_secs(5)).await;
     tokio::time::pause();
-    tokio::time::advance(server::VIEWER_STALL_TIMEOUT).await;
+    tokio::time::advance(server::PICTURE_ARRIVAL_TIMEOUT).await;
     tokio::time::resume();
     until("the stalled viewer is dropped", || {
         *takeover.running.shared.viewers.borrow() == 0
     })
     .await;
+}
+
+#[tokio::test]
+async fn a_picture_that_takes_longer_than_a_stall_to_arrive_still_counts_as_seen() {
+    let takeover = Takeover::start().await;
+    let mut viewer = takeover.viewer_with("&seen=1").await;
+    takeover.chrome.frame(1);
+    let wait = Duration::from_secs(5);
+    assert_eq!(next_frame_within(&mut viewer, wait).await, Some(1));
+    tokio::time::pause();
+    tokio::time::advance(server::VIEWER_STALL_TIMEOUT * 2).await;
+    tokio::time::resume();
+    send(&mut viewer, json!({"t": "seen", "n": 1})).await;
+    takeover.chrome.frame(2);
+    assert_eq!(next_frame_within(&mut viewer, wait).await, Some(2));
 }
