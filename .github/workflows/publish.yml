@@ -31,7 +31,7 @@ jobs:
       - name: Release versions are consistent
         run: node scripts/bump-release.mjs --check
 
-      - uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
+      - uses: shrimp-software/eoka/.github/actions/rust@001794d424ad0ee4834a548dbe9b027a531d378b
 
       - name: Configure git
         run: |

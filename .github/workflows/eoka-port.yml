@@ -46,7 +46,7 @@ jobs:
           fi
 
       - if: steps.state.outputs.pending != 'true'
-        uses: shrimp-software/eoka/.github/actions/rust@8c8a45211b9abeea1558e84ab5afbf40cfe76093
+        uses: shrimp-software/eoka/.github/actions/rust@001794d424ad0ee4834a548dbe9b027a531d378b
 
       - name: Open or refresh the port PR
         if: steps.state.outputs.pending != 'true'
