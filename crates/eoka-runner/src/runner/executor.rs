@@ -28,6 +28,8 @@ fn imap_config(a: &ImapConfigAction) -> ImapConfig {
     }
 }
 
+const MIN_MAIL_PAUSE: Duration = Duration::from_millis(100);
+
 const MAX_INCLUDE_DEPTH: usize = 10;
 
 #[derive(Clone)]
@@ -295,25 +297,8 @@ pub async fn execute_with_context(
 
 async fn wait_for_email(page: &Page, action: &WaitForEmailAction) -> Result<()> {
     super::policy::ensure_mail_allowed()?;
-    let imap = imap_config(&action.imap);
 
-    let criteria = build_email_criteria(&action.filter);
-
-    let deadline = Duration::from_millis(action.timeout_ms);
-    let options = WaitOptions::new(deadline, Duration::from_millis(action.poll_interval_ms));
-
-    let msg = within(deadline, async {
-        let mut client = AsyncImapClient::connect(&imap)
-            .await
-            .map_err(|e| Error::ActionFailed(e.to_string()))?;
-        client
-            .wait_for_message(&criteria, &options)
-            .await
-            .map_err(|e| Error::ActionFailed(e.to_string()))
-    })
-    .await?;
-
-    let (link, code) = extract_email_values(&msg, &action.extract)?;
+    let (link, code) = read_email_values(action).await?;
 
     match &action.action {
         Some(EmailAction::OpenLink(_)) => {
@@ -344,6 +329,53 @@ async fn wait_for_email(page: &Page, action: &WaitForEmailAction) -> Result<()> 
     Ok(())
 }
 
+type EmailValues = (Option<String>, Option<String>);
+
+async fn read_email_values(action: &WaitForEmailAction) -> Result<EmailValues> {
+    let imap = imap_config(&action.imap);
+    let criteria = build_email_criteria(&action.filter);
+    let deadline = Duration::from_millis(action.timeout_ms);
+    let pause = Duration::from_millis(action.poll_interval_ms).max(MIN_MAIL_PAUSE);
+    let options = WaitOptions::new(deadline, pause);
+    let wanted = WantedValues::new(&action.extract)?;
+    let mut passed_over = None;
+    let found = within(deadline, async {
+        let mut client = AsyncImapClient::connect(&imap)
+            .await
+            .map_err(|e| Error::ActionFailed(e.to_string()))?;
+        loop {
+            let msg = client
+                .wait_for_message(&criteria, &options)
+                .await
+                .map_err(|e| Error::ActionFailed(e.to_string()))?;
+            let values = wanted.read(&msg);
+            if !may_come_in_another_mail(action, &values) {
+                return Ok(values);
+            }
+            info!(
+                uid = msg.uid,
+                "the email holds no value to use; waiting for another"
+            );
+            if passed_over.replace((msg.uid, values)).map(|(uid, _)| uid) == Some(msg.uid) {
+                tokio::time::sleep(pause).await;
+            }
+        }
+    })
+    .await;
+    match (found, passed_over) {
+        (Err(_), Some((_, values))) => Ok(values),
+        (found, _) => found,
+    }
+}
+
+fn may_come_in_another_mail(action: &WaitForEmailAction, (link, code): &EmailValues) -> bool {
+    match &action.action {
+        Some(EmailAction::OpenLink(_)) => link.is_none() && action.extract.link.is_some(),
+        Some(EmailAction::Fill(_)) => code.is_none() && action.extract.code.is_some(),
+        None => false,
+    }
+}
+
 async fn within<T>(
     deadline: Duration,
     wait: impl std::future::Future<Output = Result<T>>,
@@ -366,27 +398,35 @@ fn build_email_criteria(filter: &EmailFilterAction) -> SearchCriteria {
     }
 }
 
-fn extract_email_values(
-    msg: &eoka_email::EmailMessage,
-    extract: &EmailExtractAction,
-) -> Result<(Option<String>, Option<String>)> {
-    let mut link: Option<String> = None;
-    let mut code: Option<String> = None;
+struct WantedValues {
+    link: Option<LinkFilter>,
+    code: Option<Regex>,
+}
 
-    if let Some(ref link_cfg) = extract.link {
-        let filter = LinkFilter {
-            allow_domains: link_cfg.allow_domains.clone(),
-        };
-        link = extract_first_link(msg, &filter);
-    }
-
-    if let Some(ref code_cfg) = extract.code {
-        let re = Regex::new(&code_cfg.regex)
+impl WantedValues {
+    fn new(extract: &EmailExtractAction) -> Result<Self> {
+        let code = extract
+            .code
+            .as_ref()
+            .map(|code| Regex::new(&code.regex))
+            .transpose()
             .map_err(|e| Error::ActionFailed(format!("invalid code regex: {e}")))?;
-        code = extract_code(msg, &re);
+        Ok(Self {
+            link: extract.link.as_ref().map(|link| LinkFilter {
+                allow_domains: link.allow_domains.clone(),
+            }),
+            code,
+        })
     }
 
-    Ok((link, code))
+    fn read(&self, msg: &eoka_email::EmailMessage) -> EmailValues {
+        (
+            self.link
+                .as_ref()
+                .and_then(|filter| extract_first_link(msg, filter)),
+            self.code.as_ref().and_then(|code| extract_code(msg, code)),
+        )
+    }
 }
 
 async fn scroll(page: &Page, direction: &ScrollDirection, amount: u32) -> Result<()> {
@@ -425,6 +465,61 @@ async fn wait_attached(page: &Page, selector: &str, timeout: Duration) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn serve_mails(mails: Vec<&'static str>) -> u16 {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut writer, _) = listener.accept()?;
+            let lines = BufReader::new(writer.try_clone()?).lines();
+            let mut read = 0;
+            writer.write_all(b"* OK ready\r\n")?;
+            for line in lines {
+                let line = line?;
+                let (tag, command) = line.split_once(' ').unwrap();
+                let reply = if command.starts_with("UID SEARCH") {
+                    format!("* SEARCH {}\r\n", (read + 1).min(mails.len()))
+                } else if command.starts_with("UID FETCH") {
+                    let uid = (read + 1).min(mails.len());
+                    let mail = format!("Subject: Hello\r\n\r\n{}\r\n", mails[uid - 1]);
+                    read += 1;
+                    let size = mail.len();
+                    format!("* {uid} FETCH (UID {uid} RFC822 {{{size}}}\r\n{mail})\r\n")
+                } else {
+                    String::new()
+                };
+                writer.write_all(format!("{reply}{tag} OK done\r\n").as_bytes())?;
+            }
+            Ok::<_, std::io::Error>(())
+        });
+        port
+    }
+
+    fn code_step(port: u16, timeout_ms: u64) -> WaitForEmailAction {
+        serde_yaml::from_str(&format!(
+            "imap: {{ host: 127.0.0.1, port: {port}, tls: false, username: u, password: p }}\n\
+             timeout_ms: {timeout_ms}\n\
+             poll_interval_ms: 1\n\
+             extract: {{ code: {{ regex: '\\d{{6}}' }} }}\n\
+             action: {{ fill: {{ selector: '#code' }} }}\n"
+        ))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_mail_without_the_code_is_passed_over() {
+        let port = serve_mails(vec!["Welcome", "Your code is 482913"]);
+        let (_, code) = read_email_values(&code_step(port, 20_000)).await.unwrap();
+        assert_eq!(code.as_deref(), Some("482913"));
+    }
+
+    #[tokio::test]
+    async fn only_mails_without_the_code_end_at_the_timeout_without_one() {
+        let port = serve_mails(vec!["Welcome"]);
+        let values = read_email_values(&code_step(port, 500)).await.unwrap();
+        assert_eq!(values, (None, None));
+    }
 
     #[tokio::test]
     async fn a_silent_mail_server_fails_within_the_timeout() {
