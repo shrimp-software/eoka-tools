@@ -596,3 +596,27 @@ fn a_wasm_pattern_that_nearly_matches_everywhere_is_found_before_the_page_counts
     );
     tabs.finish();
 }
+
+#[test]
+#[ignore = "requires Chrome"]
+fn a_page_too_tall_for_a_picture_format_says_which_one_takes_it() {
+    let mut tabs = Blocked::current();
+    let page = tabs.page();
+    tabs.ok(
+        "exec",
+        json!({"pageId":page,"code":"() => { document.body.style.height = '17000px'; }"}),
+    );
+    let mut whole = |format: &str| {
+        let wanted = json!({"pageId":page,"inline":true,"full_page":true,"format":format});
+        tabs.call("screenshot", wanted).0
+    };
+    let refused = whole("webp");
+    let detail = &refused["error"]["data"]["detail"];
+    assert_eq!(detail["retryable"], false, "{refused}");
+    assert!(
+        detail["hint"].as_str().unwrap().contains("PNG"),
+        "{refused}"
+    );
+    png(&whole("png"));
+    tabs.finish();
+}
