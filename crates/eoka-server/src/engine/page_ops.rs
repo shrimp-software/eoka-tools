@@ -32,7 +32,35 @@ where
     }
 }
 
+const LIGHT_MATCH: &str = include_str!("../js/light_match.js");
+const LONGEST_LIGHT_VALUE: usize = 8 * 1024 * 1024;
+
+async fn read_light_match(
+    page: &Page,
+    selector: &str,
+    attribute: Option<&str>,
+) -> eoka::Result<Option<AttributeValue>> {
+    if LocatorSpec::from(selector) != LocatorSpec::css(selector) {
+        return Ok(None);
+    }
+    let script = LIGHT_MATCH.trim_end();
+    let arguments = json!([selector, attribute, LONGEST_LIGHT_VALUE]);
+    let found = crate::page_context::evaluate_in_world(
+        page.session(),
+        page.target_id().as_str(),
+        "eoka-read",
+        &format!("{script}(...{arguments})"),
+    )
+    .await?;
+    Ok(found.get("value").map(|value| AttributeValue {
+        value: value.as_str().map(str::to_owned),
+    }))
+}
+
 async fn element_text(page: &Page, selector: &str) -> eoka::Result<String> {
+    if let Some(found) = read_light_match(page, selector, None).await? {
+        return Ok(found.value.unwrap_or_default());
+    }
     page.locator(selector).element().await?.text().await
 }
 
@@ -41,18 +69,23 @@ async fn element_attribute(
     selector: &str,
     name: &str,
 ) -> eoka::Result<Option<String>> {
+    if let Some(found) = read_light_match(page, selector, Some(name)).await? {
+        return Ok(found.value);
+    }
     let element = page.locator(selector).element().await?;
     element.get_attribute(name).await
+}
+
+async fn page_info(page: &Page) -> eoka::Result<PageInfo> {
+    let (url, title) = tokio::try_join!(page.url(), page.title())?;
+    Ok(PageInfo { url, title })
 }
 
 pub(super) async fn execute(page: &Page, request: Request) -> Answer {
     match request {
         Request::Text => Ok(Reply::text(page.text().await?)),
         Request::Content => Ok(Reply::text(page.content().await?)),
-        Request::Info => Reply::json(PageInfo {
-            url: page.url().await?,
-            title: page.title().await?,
-        }),
+        Request::Info => Reply::json(page_info(page).await?),
         Request::GetText(args) => Ok(Reply::text(
             from_one_document(|| element_text(page, &args.selector)).await?,
         )),

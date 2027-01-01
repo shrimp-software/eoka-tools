@@ -4,8 +4,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use eoka_protocol::{AgentObservation, AgentObserveArgs, ExtractArgs, ReadArgs};
+use eoka_protocol::launch_spec::LaunchSpec;
+use eoka_protocol::{
+    AgentObservation, AgentObserveArgs, AttributeArgs, ExtractArgs, ReadArgs, Request, SelectorArgs,
+};
 use eoka_server::agent::AgentSession;
+use eoka_server::engine::Engine;
 use eoka_server::eoka::{Browser, Mode, Page};
 use eoka_server::extract::{extract, read};
 use eoka_server::operations::OperationManager;
@@ -413,4 +417,99 @@ async fn a_view_racing_a_navigation_never_mixes_documents() {
         assert_eq!(reused, first == after.controls[0].name, "round {round}");
     }
     assert!(viewed > 0);
+}
+
+fn text_of(selector: &str) -> Request {
+    Request::GetText(SelectorArgs {
+        selector: selector.into(),
+    })
+}
+
+fn attribute_of(selector: &str, name: &str) -> Request {
+    Request::GetAttribute(AttributeArgs {
+        selector: selector.into(),
+        name: name.into(),
+    })
+}
+
+async fn answered(engine: &mut Engine, request: Request) -> Value {
+    let answer = engine.answer_as(None, request).await;
+    answer.unwrap().into_value().unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires Chrome; read round trips"]
+async fn reading_one_value_takes_two_round_trips() {
+    let chrome = Browser::launch_with(|config| config.mode = Mode::Plain)
+        .await
+        .unwrap();
+    let traffic = Arc::new(Mutex::new(Traffic::default()));
+    let ws_url = relay(chrome.endpoint().unwrap().to_owned(), traffic.clone()).await;
+    let mut engine = Engine::new("reads", LaunchSpec::Connect { ws_url });
+    let build = |html: &str| -> Request {
+        let code = format!("document.body.innerHTML = {}", Value::from(html));
+        serde_json::from_value(serde_json::json!({"cmd":"exec","args":{"code":code}})).unwrap()
+    };
+    answered(
+        &mut engine,
+        serde_json::from_value(serde_json::json!({"cmd":"open","args":{"url":"about:blank"}}))
+            .unwrap(),
+    )
+    .await;
+    answered(
+        &mut engine,
+        build("<title>Reads</title><p class=a data-k='one'>first <b>bold</b></p><p class=a>second</p>"),
+    )
+    .await;
+    answered(&mut engine, text_of(".a")).await;
+    for (request, expected, allowed) in [
+        (text_of(".a"), Value::from("first bold"), 2),
+        (text_of("text:second"), Value::from("second"), 4),
+        (
+            attribute_of(".a", "data-k"),
+            serde_json::json!({"value":"one"}),
+            2,
+        ),
+        (
+            attribute_of(".a", "data-none"),
+            serde_json::json!({"value":null}),
+            2,
+        ),
+        (
+            Request::Info,
+            serde_json::json!({"url":"about:blank","title":"Reads"}),
+            1,
+        ),
+    ] {
+        *traffic.lock().unwrap() = Traffic::default();
+        assert_eq!(answered(&mut engine, request).await, expected);
+        let trips = traffic.lock().unwrap().round_trips;
+        assert!(trips <= allowed, "{trips} round trips for {expected}");
+    }
+    for selector in [".missing", "p["] {
+        let refused = engine.answer_as(None, text_of(selector)).await;
+        assert!(refused.is_err(), "{selector}");
+    }
+
+    answered(
+        &mut engine,
+        serde_json::from_value(serde_json::json!({"cmd":"exec","args":{"code":format!(
+            "{ADD_ROOTS}; const host = document.createElement('div');
+            document.body.prepend(host);
+            host.attachShadow({{mode:'open'}}).innerHTML = '<p class=a data-k=shadow>in the shadow</p>';
+            addRoots(document, 'closed', 1);"
+        )}}))
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(answered(&mut engine, text_of(".a")).await, "in the shadow");
+    assert_eq!(
+        answered(&mut engine, attribute_of(".a", "data-k")).await["value"],
+        "shadow"
+    );
+    assert_eq!(
+        answered(&mut engine, text_of("x-host button, button")).await,
+        "closed button 0"
+    );
+    chrome.close().await.unwrap();
 }

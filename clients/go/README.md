@@ -242,7 +242,7 @@ less when `ctx` ends sooner.
 A `Browser` and its pages are safe to use from several goroutines. Calls on
 different pages run at the same time. On one page, `GET` and `HEAD` calls of
 `Fetch` run at the same time (up to 32) and so do the reads `Title`, `URL`,
-`Text`, `Content`, `GetText`, `GetAttribute`, `Exists` and `Frames` (up to 8).
+`Text`, `Content`, `GetText`, `GetAttribute`, `Exists` and `Frames` (up to 32 too).
 Everything else on that page runs one call at a time in the order sent, except
 the calls below. Wait for a fetch whose cookies the next one needs.
 
