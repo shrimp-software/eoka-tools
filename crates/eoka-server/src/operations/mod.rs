@@ -48,6 +48,9 @@ const POLL_FIRST: Duration = Duration::from_millis(25);
 const DIALOG_NOTICE: Duration = Duration::from_secs(1);
 const DIALOG_POLL: Duration = Duration::from_millis(50);
 const POLL_MAX: Duration = Duration::from_millis(250);
+const FINISH_RETRY_FIRST: Duration = Duration::from_millis(100);
+const FINISH_RETRY_MAX: Duration = Duration::from_secs(2);
+const FINISH_RETRY_LIMIT: Duration = Duration::from_mins(10);
 
 #[derive(Default)]
 pub(crate) struct Execution {
@@ -425,39 +428,39 @@ impl OperationManager {
                     .leave_out(origin.as_ref(), &recorded.0, &detail.code);
             }
             manager.script().forget(&id);
-            let finish = store
-                .update(id.clone(), move |record| {
-                    record.state = OperationState::Finished;
-                    record.finished_at_ms = Some(timestamp());
-                    record.error = diagnostic;
-                    match result {
-                        Some(Ok(receipt)) => {
+            let finished_at = timestamp();
+            let finish = persist_finish(&store, &id, move |record| {
+                record.state = OperationState::Finished;
+                record.finished_at_ms = Some(finished_at);
+                record.error.clone_from(&diagnostic);
+                match &result {
+                    Some(Ok(receipt)) => {
+                        record.outcome = receipt.outcome;
+                        record.receipt = Some(receipt.clone());
+                    }
+                    Some(Err(error)) => match error.detail() {
+                        eoka::Detail::Action { receipt, .. } => {
                             record.outcome = receipt.outcome;
-                            record.receipt = Some(receipt);
+                            record.receipt = Some(ActionReceipt::clone(receipt));
+                            record.error_code = Some(error.code().into());
                         }
-                        Some(Err(error)) => match error.detail() {
-                            eoka::Detail::Action { receipt, .. } => {
-                                record.outcome = receipt.outcome;
-                                record.receipt = Some(ActionReceipt::clone(receipt));
-                                record.error_code = Some(error.code().into());
-                            }
-                            _ => unconfirmed(record, "action_failed"),
-                        },
-                        None => match &interruption {
-                            Some(detail) => {
-                                unconfirmed(record, &detail.code);
-                                record.receipt = interrupted_receipt(record);
-                            }
-                            None => unconfirmed(record, "operation_canceled"),
-                        },
-                    }
-                    if let Some(error) = record.error.as_ref().filter(|error| is_lost(error)) {
-                        record.error_code = Some(error.code.clone());
-                    }
-                })
-                .await;
+                        _ => unconfirmed(record, "action_failed"),
+                    },
+                    None => match &interruption {
+                        Some(detail) => {
+                            unconfirmed(record, &detail.code);
+                            record.receipt = interrupted_receipt(record);
+                        }
+                        None => unconfirmed(record, "operation_canceled"),
+                    },
+                }
+                if let Some(error) = record.error.as_ref().filter(|error| is_lost(error)) {
+                    record.error_code = Some(error.code.clone());
+                }
+            })
+            .await;
             if let Err(error) = &finish {
-                tracing::error!(operation_id = %id, %error, "Could not persist operation completion; outcome remains uncertain");
+                tracing::error!(operation_id = %id, %error, "Gave up persisting operation completion; outcome remains uncertain");
             }
             manager.complete(&id, finish.ok());
         });
@@ -594,6 +597,38 @@ impl OperationManager {
     }
     pub fn is_active(&self) -> bool {
         !lock(&self.inner.jobs).is_empty()
+    }
+}
+
+async fn persist_finish(
+    store: &Arc<Store>,
+    id: &str,
+    finish: impl Fn(&mut OperationRecord) + Send + Sync + 'static,
+) -> Result<OperationRecord> {
+    let finish = Arc::new(finish);
+    let give_up = tokio::time::Instant::now() + FINISH_RETRY_LIMIT;
+    let mut pause = FINISH_RETRY_FIRST;
+    loop {
+        let attempt = finish.clone();
+        let error = match store
+            .update(id.to_owned(), move |record| attempt(record))
+            .await
+        {
+            Ok(record) => return Ok(record),
+            Err(error) => error,
+        };
+        let forgotten = matches!(
+            error.downcast_ref(),
+            Some(rusqlite::Error::QueryReturnedNoRows)
+        );
+        if forgotten || tokio::time::Instant::now() >= give_up {
+            return Err(error);
+        }
+        if pause == FINISH_RETRY_FIRST {
+            tracing::warn!(operation_id = %id, %error, "Could not persist operation completion yet; trying again");
+        }
+        tokio::time::sleep(pause).await;
+        pause = (pause * 2).min(FINISH_RETRY_MAX);
     }
 }
 

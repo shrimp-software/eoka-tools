@@ -374,3 +374,40 @@ async fn saving_an_unchanged_download_commits_nothing() {
     assert_eq!(commits(&state), before + 1);
     assert_eq!(journal.snapshot().await.unwrap().received_bytes, 9);
 }
+
+#[tokio::test]
+async fn a_finished_step_is_recorded_once_the_disk_has_room_again() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let root = tempfile::tempdir().unwrap();
+    let state = root.path().join("state");
+    let store = Store::open(state.clone()).await.unwrap();
+    let disk = rusqlite::Connection::open(state.join("operations.sqlite3")).unwrap();
+    let step = operation(&store.runtime, OperationState::Running, None);
+    let id = step.id.clone();
+    store.admit(step, b"click".to_vec()).await.unwrap();
+    let full = "CREATE TRIGGER full BEFORE UPDATE ON operations
+        BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END";
+    disk.execute_batch(full).unwrap();
+    let attempts = Arc::new(AtomicU64::new(0));
+    let finishing = tokio::spawn({
+        let (store, id, attempts) = (store.clone(), id.clone(), attempts.clone());
+        async move {
+            crate::operations::persist_finish(&store, &id, move |record| {
+                attempts.fetch_add(1, Ordering::AcqRel);
+                record.state = OperationState::Finished;
+            })
+            .await
+        }
+    });
+    while attempts.load(Ordering::Acquire) < 2 {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let unfinished = store.get(id.clone()).await.unwrap();
+    assert!(matches!(unfinished.state, OperationState::Running));
+    let room = "DROP TRIGGER full";
+    disk.execute_batch(room).unwrap();
+    let answered = finishing.await.unwrap().unwrap();
+    assert!(matches!(answered.state, OperationState::Finished));
+    let kept = store.get(id).await.unwrap();
+    assert!(matches!(kept.state, OperationState::Finished));
+}
