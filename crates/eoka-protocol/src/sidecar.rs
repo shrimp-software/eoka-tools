@@ -413,7 +413,7 @@ pub fn core_error_code(detail_code: &str) -> Option<ErrorCode> {
 }
 
 const TOO_LARGE_TO_ENCODE: &str = "Unable to encode screenshot";
-const PICTURE_SIZE_HINT: &str = "The same request fails again. The picture is probably larger than its format allows: a side of a WebP has at most 16,383 pixels, of a JPEG 65,535. Take it as PNG, or only a part of the page with `clip`.";
+pub const PICTURE_SIZE_HINT: &str = "The same request fails again. The picture is probably larger than its format allows: a side of a WebP has at most 16,383 pixels, of a JPEG 65,535. Take it as PNG, or only a part of the page with `clip`.";
 pub const ROOT_SANDBOX_HINT: &str = "Chrome will not run its sandbox as root. Run as another user, or launch with the sandbox off: set `EOKA_NO_SANDBOX=1` (every tool and SDK reads it), or pass `sandbox: false` to an SDK launch or `--no-sandbox` to the CLI.";
 
 impl From<eoka::Error> for ServerError {
